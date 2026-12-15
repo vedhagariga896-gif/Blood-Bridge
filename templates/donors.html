@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% block title %}Donor Search &amp; Directory — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .search-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr auto;
+    gap: 0.7rem;
+    align-items: end;
+  }
+  .donor-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+  @media (max-width: 960px) {
+    .search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .search-grid { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Donor Search &amp; Compatibility Directory</h1>
+    <p class="page-subtitle">Search registered donors by exact or ABO/Rh-compatible blood group, city, and availability.</p>
+  </div>
+  {% if current_user.role == 'admin' %}
+    <button type="button" class="btn btn-primary" onclick="openModal('addDonorModal')">+ Add New Donor</button>
+  {% endif %}
+</div>
+
+<!-- Search & Compatibility Filter Card -->
+<div class="card" style="margin-bottom: 1.35rem;">
+  <form method="GET" action="{{ url_for('donors_page') }}" class="search-grid">
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="q">Keyword (Name, Email, Phone)</label>
+      <input type="text" id="q" name="q" value="{{ filters.q }}" placeholder="e.g. Alex, Seattle, 555..." />
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="blood_group">Recipient Blood Group</label>
+      <select id="blood_group" name="blood_group">
+        <option value="">All Groups</option>
+        {% for bg in blood_groups %}
+          <option value="{{ bg }}" {% if filters.blood_group == bg %}selected{% endif %}>{{ bg }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="match_mode">Match Mode</label>
+      <select id="match_mode" name="match_mode">
+        <option value="compatible" {% if filters.match_mode == 'compatible' %}selected{% endif %}>All Compatible (ABO/Rh)</option>
+        <option value="exact" {% if filters.match_mode == 'exact' %}selected{% endif %}>Exact Group Only</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="city">City</label>
+      <input type="text" id="city" name="city" value="{{ filters.city }}" placeholder="Any city" />
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="availability">Availability</label>
+      <select id="availability" name="availability">
+        <option value="">Any Status</option>
+        <option value="available" {% if filters.availability == 'available' %}selected{% endif %}>Available Only</option>
+        <option value="unavailable" {% if filters.availability == 'unavailable' %}selected{% endif %}>Unavailable</option>
+      </select>
+    </div>
+    <div style="display: flex; gap: 0.45rem;">
+      <button type="submit" class="btn btn-primary">Search</button>
+      <a href="{{ url_for('donors_page') }}" class="btn btn-neutral">Reset</a>
+    </div>
+  </form>
+
+  {% if filters.blood_group %}
+    <div style="margin-top: 0.85rem; font-size: 0.86rem; color: var(--muted);">
+      Showing donors
+      {% if filters.match_mode == 'exact' %}
+        with exact blood group <strong>{{ filters.blood_group }}</strong>
+      {% else %}
+        compatible with <strong>{{ filters.blood_group }}</strong> ({{ compatible_donor_groups[filters.blood_group] | join(', ') }})
+      {% endif %}.
+    </div>
+  {% endif %}
+</div>
+
+<!-- Donors Table -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Registered Donors</h2>
+    <span class="badge badge-danger">{{ donors | length }} matching donor(s)</span>
+  </div>
+
+  {% if donors %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Donor</th>
+            <th>Blood Group</th>
+            <th>City &amp; Contact</th>
+            <th>Availability &amp; Eligibility</th>
+            <th>Donations</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in donors %}
+            <tr>
+              <td>
+                <strong>{{ d.full_name }}</strong> ({{ d.age or 25 }} yrs)<br />
+                <span style="font-size: 0.8rem; color: var(--muted);">{{ d.email }}</span>
+              </td>
+              <td>
+                <span class="blood-chip">{{ d.blood_group }}</span>
+                {% if d.match_kind %}
+                  <div style="margin-top: 0.25rem;">
+                    <span class="badge {{ 'badge-red' if d.match_kind == 'Exact Match' else 'badge-info' }}">{{ d.match_kind }}</span>
+                  </div>
+                {% endif %}
+              </td>
+              <td>
+                <strong>{{ d.city }}</strong><br />
+                <span style="font-size: 0.82rem; color: var(--muted);">{{ d.phone }}</span>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-success' if d.is_available else 'badge-neutral' }}">
+                  {{ "Available" if d.is_available else "Unavailable" }}
+                </span>
+                <div style="margin-top: 0.25rem;">
+                  <span class="badge {{ 'badge-info' if d.eligible else 'badge-warning' }}">{{ d.eligibility_label }}</span>
+                </div>
+              </td>
+              <td>
+                <strong>{{ d.donation_count or 0 }}</strong> total<br />
+                <span style="font-size: 0.78rem; color: var(--muted);">{{ d.last_donation_date or 'No recent record' }}</span>
+              </td>
+              <td>
+                <div class="donor-actions">
+                  {% if current_user.role in ('admin', 'recipient') and open_requests %}
+                    <button type="button"
+                            class="btn btn-outline btn-sm"
+                            data-email="{{ d.email }}"
+                            data-name="{{ d.full_name }}"
+                            data-bg="{{ d.blood_group }}"
+                            onclick="openMatchModal(this)">Match</button>
+                  {% endif %}
+                  {% if current_user.role == 'admin' %}
+                    <button type="button"
+                            class="btn btn-neutral btn-sm"
+                            data-email="{{ d.email }}"
+                            data-name="{{ d.full_name }}"
+                            data-bg="{{ d.blood_group }}"
+                            data-phone="{{ d.phone }}"
+                            data-city="{{ d.city }}"
+                            data-age="{{ d.age or 25 }}"
+                            data-count="{{ d.donation_count or 0 }}"
+                            data-last="{{ d.last_donation_date or '' }}"
+                            data-avail="{{ '1' if d.is_available else '0' }}"
+                            onclick="openEditDonorModal(this)">Edit</button>
+                    <form method="POST"
+                          action="{{ url_for('delete_donor', email=d.email) }}"
+                          onsubmit="return confirm('Delete donor {{ d.full_name }}?');">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color: var(--muted);">No donors matched your search criteria. Try clearing filters or switching to All Compatible (ABO/Rh).</p>
+  {% endif %}
+</div>
+
+{% if current_user.role == 'admin' %}
+<!-- Add Donor Modal -->
+<div class="modal-backdrop" id="addDonorModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2 class="card-title">Add New Donor</h2>
+      <button type="button" class="btn btn-neutral btn-sm" onclick="closeModal('addDonorModal')">&times;</button>
+    </div>
+    <form method="POST" action="{{ url_for('add_donor') }}">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" name="full_name" required />
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" name="email" required />
+        </div>
+      </div>
+      <div class="grid grid-3">
+        <div class="form-group">
+          <label>Blood Group</label>
+          <select name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Age (18-65)</label>
+          <input type="number" name="age" min="18" max="65" value="28" required />
+        </div>
+        <div class="form-group">
+          <label>City</label>
+          <input type="text" name="city" required />
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Phone</label>
+          <input type="tel" name="phone" required />
+        </div>
+        <div class="form-group">
+          <label>Last Donation Date</label>
+          <input type="date" name="last_donation_date" max="{{ today_date }}" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Initial Password (default Donor@123)</label>
+        <input type="password" name="password" placeholder="Donor@123" />
+      </div>
+      <label class="checkbox-row" style="margin-bottom: 1rem;">
+        <input type="checkbox" name="is_available" checked />
+        <span>Available for donation matching</span>
+      </label>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-neutral" onclick="closeModal('addDonorModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Donor</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Donor Modal -->
+<div class="modal-backdrop" id="editDonorModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2 class="card-title">Edit Donor</h2>
+      <button type="button" class="btn btn-neutral btn-sm" onclick="closeModal('editDonorModal')">&times;</button>
+    </div>
+    <form method="POST" id="editDonorForm">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" id="ed_name" name="full_name" required />
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="ed_email" disabled style="background: #f8fafc;" />
+        </div>
+      </div>
+      <div class="grid grid-3">
+        <div class="form-group">
+          <label>Blood Group</label>
+          <select id="ed_bg" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Age</label>
+          <input type="number" id="ed_age" name="age" min="18" max="65" required />
+        </div>
+        <div class="form-group">
+          <label>Donations</label>
+          <input type="number" id="ed_count" name="donation_count" min="0" required />
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Phone</label>
+          <input type="tel" id="ed_phone" name="phone" required />
+        </div>
+        <div class="form-group">
+          <label>City</label>
+          <input type="text" id="ed_city" name="city" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Last Donation Date</label>
+        <input type="date" id="ed_last" name="last_donation_date" max="{{ today_date }}" />
+      </div>
+      <label class="checkbox-row" style="margin-bottom: 1rem;">
+        <input type="checkbox" id="ed_avail" name="is_available" />
+        <span>Available for donation matching</span>
+      </label>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-neutral" onclick="closeModal('editDonorModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Update Donor</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Assign Donor to Open Request Modal -->
+<div class="modal-backdrop" id="matchDonorModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2 class="card-title">Assign Donor to Blood Request</h2>
+      <button type="button" class="btn btn-neutral btn-sm" onclick="closeModal('matchDonorModal')">&times;</button>
+    </div>
+    <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 1rem;">
+      Donor: <strong id="matchDonorLabel"></strong>
+    </p>
+    <form method="POST" id="matchDonorForm">
+      <input type="hidden" id="matchDonorEmail" name="donor_email" />
+      <div class="form-group">
+        <label for="matchReqSelect">Select Open Request</label>
+        <select id="matchReqSelect" required>
+          {% for r in open_requests %}
+            <option value="{{ url_for('assign_donor_to_request', request_id=r.request_id) }}">
+              {{ r.request_id }} — {{ r.blood_group }} ({{ r.units_needed }}u) at {{ r.hospital_name }} [{{ r.urgency }}]
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-neutral" onclick="closeModal('matchDonorModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Assign Donor</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function openEditDonorModal(btn) {
+    const email = btn.dataset.email;
+    document.getElementById("editDonorForm").action = "/donors/" + encodeURIComponent(email) + "/edit";
+    document.getElementById("ed_email").value = email;
+    document.getElementById("ed_name").value = btn.dataset.name;
+    document.getElementById("ed_bg").value = btn.dataset.bg;
+    document.getElementById("ed_phone").value = btn.dataset.phone;
+    document.getElementById("ed_city").value = btn.dataset.city;
+    document.getElementById("ed_age").value = btn.dataset.age;
+    document.getElementById("ed_count").value = btn.dataset.count;
+    document.getElementById("ed_last").value = btn.dataset.last;
+    document.getElementById("ed_avail").checked = btn.dataset.avail === "1";
+    openModal("editDonorModal");
+  }
+
+  function openMatchModal(btn) {
+    document.getElementById("matchDonorEmail").value = btn.dataset.email;
+    document.getElementById("matchDonorLabel").textContent = btn.dataset.name + " (" + btn.dataset.bg + ")";
+    const sel = document.getElementById("matchReqSelect");
+    const form = document.getElementById("matchDonorForm");
+    if (sel && form) {
+      form.action = sel.value;
+      sel.onchange = function () { form.action = sel.value; };
+    }
+    openModal("matchDonorModal");
+  }
+</script>
+{% endblock %}

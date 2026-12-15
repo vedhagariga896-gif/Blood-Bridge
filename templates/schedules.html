@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% block title %}Appointment Scheduling — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .filter-bar {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+  .filter-bar input,
+  .filter-bar select {
+    width: auto;
+    min-width: 145px;
+    flex: 1;
+  }
+  .elig-box {
+    background: var(--red-50);
+    border: 1px solid var(--red-100);
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.95rem;
+  }
+  .action-row { display: flex; gap: 0.32rem; flex-wrap: wrap; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Advanced Appointment Scheduling</h1>
+    <p class="page-subtitle">Book, reschedule, check in, and complete donor appointments with automatic conflict detection.</p>
+  </div>
+</div>
+
+<div class="grid {{ 'grid-3' if current_user.role in ('donor', 'admin') else 'grid-2' }}" style="align-items: start;">
+  {% if current_user.role in ('donor', 'admin') %}
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Book Donation Slot</h2>
+      <span class="badge badge-danger">Conflict Guard</span>
+    </div>
+    <form method="POST" action="{{ url_for('create_schedule') }}">
+      {% if current_user.role == 'admin' and donors_list %}
+        <div class="form-group">
+          <label for="donor_email">Select Donor</label>
+          <select id="donor_email" name="donor_email" required>
+            {% for d in donors_list %}
+              <option value="{{ d.email }}" data-city="{{ d.city }}">
+                {{ d.full_name }} ({{ d.blood_group }} &middot; {{ d.city }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="donation_type">Donation Type</label>
+          <select id="donation_type" name="donation_type" required>
+            {% for dt in donation_types %}
+              <option value="{{ dt }}">{{ dt }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="donation_date">Donation Date</label>
+          <input type="date" id="donation_date" name="donation_date" required />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="time_slot">Time Slot</label>
+        <select id="time_slot" name="time_slot" required>
+          {% for slot in time_slots %}
+            <option value="{{ slot }}">{{ slot }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="center_name">Donation Center</label>
+        <select id="center_name" name="center_name" required>
+          {% for center in donation_centers %}
+            <option value="{{ center }}">{{ center }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="city">City</label>
+        <input type="text" id="city" name="city" value="{{ current_user.city }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="notes">Appointment Notes</label>
+        <textarea id="notes" name="notes" rows="2" placeholder="Optional clinical or scheduling note"></textarea>
+      </div>
+
+      <div class="elig-box">
+        <label class="checkbox-row">
+          <input type="checkbox" name="eligibility_confirmed" checked required />
+          <span>Confirm donor is 18&ndash;65 yrs, 50+ kg, and symptom-free</span>
+        </label>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width: 100%;">Confirm Appointment</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="card" style="grid-column: span 2;">
+    <div class="card-header">
+      <h2 class="card-title">Scheduled Appointments</h2>
+      <span class="badge badge-neutral" id="schCountBadge">{{ schedules_list | length }} total</span>
+    </div>
+
+    <div class="filter-bar">
+      <input type="text" id="schSearch" placeholder="Search donor, ID, center, city..." />
+      <select id="schType">
+        <option value="">All Types</option>
+        {% for dt in donation_types %}
+          <option value="{{ dt }}">{{ dt }}</option>
+        {% endfor %}
+      </select>
+      <select id="schStatus">
+        <option value="">All Statuses</option>
+        <option value="Scheduled">Scheduled</option>
+        <option value="Checked In">Checked In</option>
+        <option value="Completed">Completed</option>
+        <option value="Cancelled">Cancelled</option>
+      </select>
+    </div>
+
+    {% if schedules_list %}
+      <div class="table-wrap">
+        <table id="schedulesTable">
+          <thead>
+            <tr>
+              <th>Donor &amp; ID</th>
+              <th>Group &amp; Type</th>
+              <th>Date &amp; Slot</th>
+              <th>Center &amp; City</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in schedules_list %}
+              <tr data-status="{{ s.status }}" data-type="{{ s.donation_type or 'Whole Blood' }}">
+                <td>
+                  <strong>{{ s.donor_name }}</strong><br />
+                  <span style="font-size: 0.78rem; color: var(--muted);">{{ s.schedule_id }}</span>
+                </td>
+                <td>
+                  <span class="blood-chip">{{ s.blood_group }}</span><br />
+                  <span style="font-size: 0.78rem; color: var(--muted);">{{ s.donation_type or 'Whole Blood' }}</span>
+                </td>
+                <td>
+                  <strong>{{ s.donation_date }}</strong><br />
+                  <span style="font-size: 0.8rem; color: var(--muted);">{{ s.time_slot }}</span>
+                </td>
+                <td>
+                  {{ s.center_name }}<br />
+                  <span style="font-size: 0.8rem; color: var(--muted);">{{ s.city }}</span>
+                </td>
+                <td>
+                  <span class="badge {{ 'badge-success' if s.status == 'Completed' else ('badge-danger' if s.status == 'Checked In' else ('badge-info' if s.status == 'Scheduled' else 'badge-neutral')) }}">
+                    {{ s.status }}
+                  </span>
+                </td>
+                <td>
+                  <div class="action-row">
+                    {% if current_user.role == 'admin' or (s.donor_email == current_user.email and s.status == 'Scheduled') %}
+                      <button type="button"
+                              class="btn btn-neutral btn-sm"
+                              data-id="{{ s.schedule_id }}"
+                              data-date="{{ s.donation_date }}"
+                              data-slot="{{ s.time_slot }}"
+                              data-center="{{ s.center_name }}"
+                              data-type="{{ s.donation_type or 'Whole Blood' }}"
+                              data-city="{{ s.city }}"
+                              data-notes="{{ s.notes or '' }}"
+                              onclick="openEditScheduleModal(this)">Reschedule</button>
+                    {% endif %}
+
+                    {% if current_user.role == 'admin' and s.status in ('Scheduled', 'Checked In') %}
+                      {% if s.status == 'Scheduled' %}
+                        <form method="POST" action="{{ url_for('update_schedule_status', schedule_id=s.schedule_id) }}">
+                          <input type="hidden" name="status" value="Checked In" />
+                          <button type="submit" class="btn btn-outline btn-sm">Check In</button>
+                        </form>
+                      {% endif %}
+                      <form method="POST" action="{{ url_for('update_schedule_status', schedule_id=s.schedule_id) }}">
+                        <input type="hidden" name="status" value="Completed" />
+                        <button type="submit" class="btn btn-success btn-sm">Complete (+1)</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('update_schedule_status', schedule_id=s.schedule_id) }}">
+                        <input type="hidden" name="status" value="Cancelled" />
+                        <button type="submit" class="btn btn-neutral btn-sm">Cancel</button>
+                      </form>
+                    {% elif s.donor_email == current_user.email and s.status == 'Scheduled' %}
+                      <form method="POST" action="{{ url_for('update_schedule_status', schedule_id=s.schedule_id) }}">
+                        <input type="hidden" name="status" value="Cancelled" />
+                        <button type="submit" class="btn btn-outline btn-sm">Cancel</button>
+                      </form>
+                    {% endif %}
+
+                    {% if current_user.role == 'admin' or s.donor_email == current_user.email %}
+                      <form method="POST"
+                            action="{{ url_for('delete_schedule', schedule_id=s.schedule_id) }}"
+                            onsubmit="return confirm('Delete appointment {{ s.schedule_id }}?');">
+                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color: var(--muted);">No donation appointments scheduled yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Reschedule / Edit Appointment Modal -->
+<div class="modal-backdrop" id="editSchModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2 class="card-title">Reschedule / Edit Appointment</h2>
+      <button type="button" class="btn btn-neutral btn-sm" onclick="closeModal('editSchModal')">&times;</button>
+    </div>
+    <form method="POST" id="editSchForm">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Donation Date</label>
+          <input type="date" id="es_date" name="donation_date" min="{{ today_date }}" required />
+        </div>
+        <div class="form-group">
+          <label>Donation Type</label>
+          <select id="es_type" name="donation_type" required>
+            {% for dt in donation_types %}
+              <option value="{{ dt }}">{{ dt }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Time Slot</label>
+        <select id="es_slot" name="time_slot" required>
+          {% for slot in time_slots %}
+            <option value="{{ slot }}">{{ slot }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Center</label>
+          <select id="es_center" name="center_name" required>
+            {% for center in donation_centers %}
+              <option value="{{ center }}">{{ center }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>City</label>
+          <input type="text" id="es_city" name="city" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Notes</label>
+        <textarea id="es_notes" name="notes" rows="2"></textarea>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-neutral" onclick="closeModal('editSchModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Appointment</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const dateInput = document.getElementById("donation_date");
+  if (dateInput) {
+    const today = new Date();
+    const minStr = today.toISOString().split("T")[0];
+    today.setDate(today.getDate() + 1);
+    const tomorrowStr = today.toISOString().split("T")[0];
+    dateInput.min = minStr;
+    dateInput.value = tomorrowStr;
+  }
+
+  const donorSel = document.getElementById("donor_email");
+  const cityInput = document.getElementById("city");
+  if (donorSel && cityInput) {
+    function syncDonorCity() {
+      const opt = donorSel.options[donorSel.selectedIndex];
+      if (opt && opt.dataset.city) cityInput.value = opt.dataset.city;
+    }
+    donorSel.addEventListener("change", syncDonorCity);
+    syncDonorCity();
+  }
+
+  const schSearch = document.getElementById("schSearch");
+  const schType = document.getElementById("schType");
+  const schStatus = document.getElementById("schStatus");
+  const schBadge = document.getElementById("schCountBadge");
+
+  function filterSchedules() {
+    const table = document.getElementById("schedulesTable");
+    if (!table) return;
+    const rows = table.querySelectorAll("tbody tr");
+    const q = (schSearch.value || "").toLowerCase();
+    const tp = schType.value;
+    const st = schStatus.value;
+    let visible = 0;
+
+    rows.forEach(function (row) {
+      const show = (!q || row.textContent.toLowerCase().includes(q))
+        && (!tp || row.dataset.type === tp)
+        && (!st || row.dataset.status === st);
+      row.style.display = show ? "" : "none";
+      if (show) visible++;
+    });
+    if (schBadge) schBadge.textContent = visible + " shown";
+  }
+
+  [schSearch, schType, schStatus].forEach(function (el) {
+    if (el) el.addEventListener("input", filterSchedules);
+    if (el) el.addEventListener("change", filterSchedules);
+  });
+
+  function openEditScheduleModal(btn) {
+    document.getElementById("editSchForm").action = "/schedules/" + encodeURIComponent(btn.dataset.id) + "/edit";
+    document.getElementById("es_date").value = btn.dataset.date;
+    document.getElementById("es_slot").value = btn.dataset.slot;
+    document.getElementById("es_center").value = btn.dataset.center;
+    document.getElementById("es_type").value = btn.dataset.type;
+    document.getElementById("es_city").value = btn.dataset.city;
+    document.getElementById("es_notes").value = btn.dataset.notes;
+    openModal("editSchModal");
+  }
+</script>
+{% endblock %}

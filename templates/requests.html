@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+{% block title %}Blood Requests &amp; Tracking — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .filter-bar {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+  .filter-bar input,
+  .filter-bar select {
+    width: auto;
+    min-width: 145px;
+    flex: 1;
+  }
+  .sns-notice {
+    display: none;
+    background: var(--red-50);
+    border: 1px solid var(--red-200);
+    color: var(--red-800);
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    font-size: 0.83rem;
+    font-weight: 700;
+    margin-bottom: 0.9rem;
+  }
+  .action-row { display: flex; gap: 0.32rem; flex-wrap: wrap; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Blood Requests &amp; Automatic Matching</h1>
+    <p class="page-subtitle">Submit, edit, auto-match compatible donors, and track requests end to end.</p>
+  </div>
+
+  <!-- Quick Track Lookup -->
+  <form method="GET" action="{{ url_for('track_lookup') }}" style="display: flex; gap: 0.45rem;">
+    <input type="text" name="request_id" placeholder="Track Request ID (e.g. req-1001)" style="width: 230px;" required />
+    <button type="submit" class="btn btn-outline">Track</button>
+  </form>
+</div>
+
+<div class="grid {{ 'grid-3' if current_user.role in ('recipient', 'admin') else 'grid-2' }}" style="align-items: start;">
+  {% if current_user.role in ('recipient', 'admin') %}
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">New Blood Request</h2>
+      <span class="badge badge-danger">Auto-Match Enabled</span>
+    </div>
+    <form method="POST" action="{{ url_for('create_blood_request') }}">
+      <div class="form-group">
+        <label for="patient_name">Patient / Ward Name</label>
+        <input type="text" id="patient_name" name="patient_name" placeholder="Ward 4 / Patient Name" required />
+      </div>
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="blood_group">Blood Group</label>
+          <select id="blood_group" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="units_needed">Units Needed</label>
+          <input type="number" id="units_needed" name="units_needed" min="1" max="50" value="1" required />
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="urgency">Urgency Level</label>
+          <select id="urgency" name="urgency" required>
+            <option value="Normal">Normal</option>
+            <option value="Urgent">Urgent</option>
+            <option value="Emergency">Emergency</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="needed_by">Needed By Date</label>
+          <input type="date" id="needed_by" name="needed_by" value="{{ today_date }}" min="{{ today_date }}" required />
+        </div>
+      </div>
+
+      <div class="sns-notice" id="snsNotice">
+        Urgent/Emergency requests automatically dispatch notifications and run priority donor matching.
+      </div>
+
+      <div class="form-group">
+        <label for="hospital_name">Hospital / Medical Center</label>
+        <input type="text" id="hospital_name" name="hospital_name" placeholder="Harborview Trauma Center" required />
+      </div>
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="city">City</label>
+          <input type="text" id="city" name="city" value="{{ current_user.city }}" required />
+        </div>
+        <div class="form-group">
+          <label for="contact_phone">Contact Phone</label>
+          <input type="tel" id="contact_phone" name="contact_phone" value="{{ current_user.phone }}" required />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="notes">Clinical Notes</label>
+        <textarea id="notes" name="notes" rows="2" placeholder="Surgery standby, ward, or doctor contact"></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width: 100%;">Submit &amp; Auto-Match Donors</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="card" style="grid-column: span 2;">
+    <div class="card-header">
+      <h2 class="card-title">Request Queue &amp; Live Tracking</h2>
+      <span class="badge badge-neutral" id="reqCountBadge">{{ requests_list | length }} total</span>
+    </div>
+
+    <div class="filter-bar">
+      <input type="text" id="searchInput" placeholder="Search ID, hospital, patient, city..." />
+      <select id="filterGroup">
+        <option value="">All Groups</option>
+        {% for bg in blood_groups %}
+          <option value="{{ bg }}">{{ bg }}</option>
+        {% endfor %}
+      </select>
+      <select id="filterUrgency">
+        <option value="">All Urgencies</option>
+        <option value="Emergency">Emergency</option>
+        <option value="Urgent">Urgent</option>
+        <option value="Normal">Normal</option>
+      </select>
+      <select id="filterStatus">
+        <option value="">All Statuses</option>
+        <option value="Pending">Pending</option>
+        <option value="Matched">Matched</option>
+        <option value="Approved">Approved</option>
+        <option value="Fulfilled">Fulfilled</option>
+        <option value="Cancelled">Cancelled</option>
+      </select>
+    </div>
+
+    {% if requests_list %}
+      <div class="table-wrap">
+        <table id="requestsTable">
+          <thead>
+            <tr>
+              <th>Request &amp; Patient</th>
+              <th>Group &amp; Stock</th>
+              <th>Urgency</th>
+              <th>Hospital &amp; Match</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in requests_list %}
+              <tr data-group="{{ r.blood_group }}" data-urgency="{{ r.urgency }}" data-status="{{ r.status }}">
+                <td>
+                  <a href="{{ url_for('request_detail', request_id=r.request_id) }}" style="color: var(--red-700); font-weight: 800; text-decoration: underline;">
+                    {{ r.request_id }}
+                  </a><br />
+                  <span style="font-size: 0.82rem; font-weight: 600;">{{ r.patient_name or r.recipient_name }}</span><br />
+                  <span style="font-size: 0.78rem; color: var(--muted);">Need by {{ r.needed_by or r.created_at[:10] }}</span>
+                </td>
+                <td>
+                  <span class="blood-chip">{{ r.blood_group }}</span> &times; {{ r.units_needed }}<br />
+                  <span style="font-size: 0.78rem; color: var(--muted);">Bank stock: {{ r.inventory_units }}u</span>
+                </td>
+                <td>
+                  <span class="badge {{ 'badge-danger' if r.urgency == 'Emergency' else ('badge-warning' if r.urgency == 'Urgent' else 'badge-neutral') }}">
+                    {{ r.urgency }}
+                  </span>
+                </td>
+                <td>
+                  <strong>{{ r.hospital_name }}</strong> ({{ r.city }})<br />
+                  {% if r.matched_donor_name %}
+                    <span class="badge badge-info">Matched: {{ r.matched_donor_name }}</span>
+                  {% else %}
+                    <span style="font-size: 0.78rem; color: var(--muted);">{{ r.auto_match_count }} compatible donor(s) ready</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge {{ 'badge-success' if r.status == 'Fulfilled' else ('badge-info' if r.status in ('Approved', 'Matched') else ('badge-neutral' if r.status == 'Cancelled' else 'badge-warning')) }}">
+                    {{ r.status }}
+                  </span>
+                </td>
+                <td>
+                  <div class="action-row">
+                    <a href="{{ url_for('request_detail', request_id=r.request_id) }}" class="btn btn-outline btn-sm">Track</a>
+                    {% if current_user.role in ('admin', 'recipient') and r.status in ('Pending', 'Matched') %}
+                      <form method="POST" action="{{ url_for('auto_match_request', request_id=r.request_id) }}">
+                        <button type="submit" class="btn btn-neutral btn-sm">Auto-Match</button>
+                      </form>
+                    {% endif %}
+                    {% if current_user.role == 'admin' or (r.recipient_email == current_user.email and r.status in ('Pending', 'Matched')) %}
+                      <button type="button"
+                              class="btn btn-neutral btn-sm"
+                              data-id="{{ r.request_id }}"
+                              data-patient="{{ r.patient_name or r.recipient_name }}"
+                              data-bg="{{ r.blood_group }}"
+                              data-units="{{ r.units_needed }}"
+                              data-urgency="{{ r.urgency }}"
+                              data-hospital="{{ r.hospital_name }}"
+                              data-city="{{ r.city }}"
+                              data-phone="{{ r.contact_phone }}"
+                              data-needed="{{ r.needed_by or today_date }}"
+                              data-notes="{{ r.notes or '' }}"
+                              onclick="openEditRequestModal(this)">Edit</button>
+                    {% endif %}
+                    {% if current_user.role == 'admin' and r.status in ('Pending', 'Matched', 'Approved') %}
+                      {% if r.status in ('Pending', 'Matched') %}
+                        <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
+                          <input type="hidden" name="status" value="Approved" />
+                          <button type="submit" class="btn btn-outline btn-sm">Approve</button>
+                        </form>
+                      {% endif %}
+                      <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
+                        <input type="hidden" name="status" value="Fulfilled" />
+                        <button type="submit" class="btn btn-success btn-sm">Fulfill</button>
+                      </form>
+                    {% endif %}
+                    {% if current_user.role == 'admin' or r.recipient_email == current_user.email %}
+                      <form method="POST"
+                            action="{{ url_for('delete_blood_request', request_id=r.request_id) }}"
+                            onsubmit="return confirm('Delete request {{ r.request_id }}?');">
+                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color: var(--muted);">No blood requests found.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Edit Request Modal -->
+<div class="modal-backdrop" id="editReqModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <h2 class="card-title">Edit Blood Request</h2>
+      <button type="button" class="btn btn-neutral btn-sm" onclick="closeModal('editReqModal')">&times;</button>
+    </div>
+    <form method="POST" id="editReqForm">
+      <div class="form-group">
+        <label>Patient / Ward Name</label>
+        <input type="text" id="er_patient" name="patient_name" required />
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Blood Group</label>
+          <select id="er_bg" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Units Needed</label>
+          <input type="number" id="er_units" name="units_needed" min="1" max="50" required />
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>Urgency</label>
+          <select id="er_urgency" name="urgency" required>
+            <option value="Normal">Normal</option>
+            <option value="Urgent">Urgent</option>
+            <option value="Emergency">Emergency</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Needed By</label>
+          <input type="date" id="er_needed" name="needed_by" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Hospital</label>
+        <input type="text" id="er_hospital" name="hospital_name" required />
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label>City</label>
+          <input type="text" id="er_city" name="city" required />
+        </div>
+        <div class="form-group">
+          <label>Contact Phone</label>
+          <input type="tel" id="er_phone" name="contact_phone" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Notes</label>
+        <textarea id="er_notes" name="notes" rows="2"></textarea>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-neutral" onclick="closeModal('editReqModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const urgencyEl = document.getElementById("urgency");
+  const snsNotice = document.getElementById("snsNotice");
+  if (urgencyEl && snsNotice) {
+    function updateNotice() {
+      snsNotice.style.display = (urgencyEl.value === "Urgent" || urgencyEl.value === "Emergency") ? "block" : "none";
+    }
+    urgencyEl.addEventListener("change", updateNotice);
+    updateNotice();
+  }
+
+  const searchInput = document.getElementById("searchInput");
+  const filterGroup = document.getElementById("filterGroup");
+  const filterUrgency = document.getElementById("filterUrgency");
+  const filterStatus = document.getElementById("filterStatus");
+  const countBadge = document.getElementById("reqCountBadge");
+
+  function applyFilters() {
+    const table = document.getElementById("requestsTable");
+    if (!table) return;
+    const rows = table.querySelectorAll("tbody tr");
+    const q = (searchInput.value || "").toLowerCase();
+    const g = filterGroup.value;
+    const u = filterUrgency.value;
+    const s = filterStatus.value;
+
+    let visible = 0;
+    rows.forEach(function (row) {
+      const show = (!q || row.textContent.toLowerCase().includes(q))
+        && (!g || row.dataset.group === g)
+        && (!u || row.dataset.urgency === u)
+        && (!s || row.dataset.status === s);
+      row.style.display = show ? "" : "none";
+      if (show) visible++;
+    });
+    if (countBadge) countBadge.textContent = visible + " shown";
+  }
+
+  [searchInput, filterGroup, filterUrgency, filterStatus].forEach(function (el) {
+    if (el) el.addEventListener("input", applyFilters);
+    if (el) el.addEventListener("change", applyFilters);
+  });
+
+  function openEditRequestModal(btn) {
+    document.getElementById("editReqForm").action = "/requests/" + encodeURIComponent(btn.dataset.id) + "/edit";
+    document.getElementById("er_patient").value = btn.dataset.patient;
+    document.getElementById("er_bg").value = btn.dataset.bg;
+    document.getElementById("er_units").value = btn.dataset.units;
+    document.getElementById("er_urgency").value = btn.dataset.urgency;
+    document.getElementById("er_hospital").value = btn.dataset.hospital;
+    document.getElementById("er_city").value = btn.dataset.city;
+    document.getElementById("er_phone").value = btn.dataset.phone;
+    document.getElementById("er_needed").value = btn.dataset.needed;
+    document.getElementById("er_notes").value = btn.dataset.notes;
+    openModal("editReqModal");
+  }
+</script>
+{% endblock %}

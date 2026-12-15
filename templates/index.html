@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block title %}BloodBridge — Save Lives Through Real-Time Blood Donation{% endblock %}
+
+{% block extra_css %}
+<style>
+  .hero {
+    background: linear-gradient(135deg, #fff1f2 0%, #ffffff 55%, #fef2f2 100%);
+    border: 1px solid var(--red-200);
+    border-radius: 22px;
+    padding: 2.5rem 2.1rem;
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 2rem;
+    align-items: center;
+    margin-bottom: 2rem;
+    box-shadow: var(--shadow);
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.32rem 0.8rem;
+    border-radius: 999px;
+    background: var(--red-600);
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    margin-bottom: 0.9rem;
+  }
+  .hero h1 {
+    font-size: clamp(1.9rem, 3.4vw, 2.85rem);
+    line-height: 1.13;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    margin-bottom: 0.9rem;
+  }
+  .hero h1 span { color: var(--red-600); }
+  .hero p { color: #475569; font-size: 1.02rem; margin-bottom: 1.45rem; }
+  .hero-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+
+  .hero-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+  }
+  .stat-tile {
+    background: #fff;
+    border: 1px solid var(--red-100);
+    border-radius: 15px;
+    padding: 1.15rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .stat-tile .num { font-size: 1.95rem; font-weight: 900; color: var(--red-600); line-height: 1.1; }
+  .stat-tile .lbl { font-size: 0.82rem; color: var(--muted); font-weight: 700; margin-top: 0.25rem; }
+
+  .blood-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .blood-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 1.1rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .blood-type { font-size: 1.4rem; font-weight: 900; color: var(--red-700); }
+  .meter {
+    height: 7px;
+    border-radius: 999px;
+    background: #fee2e2;
+    overflow: hidden;
+    margin-top: 0.55rem;
+  }
+  .meter-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #ef4444, #b91c1c);
+    border-radius: 999px;
+  }
+  .section-heading { font-size: 1.32rem; font-weight: 900; margin: 2rem 0 0.95rem; color: #0f172a; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .blood-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div>
+    <div class="hero-badge">LIVE BLOOD BANK &amp; DONOR MATCHING</div>
+    <h1>Connect Donors &amp; Hospitals in <span>Real Time.</span></h1>
+    <p>
+      BloodBridge unites donors, recipients, and blood bank administrators with intelligent ABO/Rh
+      compatibility matching, appointment scheduling, real-time request tracking, and emergency AWS SNS alerts.
+    </p>
+    <div class="hero-actions">
+      {% if current_user %}
+        <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Open Dashboard</a>
+        <a href="{{ url_for('donors_page') }}" class="btn btn-outline">Search Compatible Donors</a>
+        <a href="{{ url_for('requests_page') }}" class="btn btn-neutral">Track Requests</a>
+      {% else %}
+        <a href="{{ url_for('register') }}" class="btn btn-primary">Register as Donor / Recipient</a>
+        <a href="{{ url_for('login') }}" class="btn btn-outline">Sign In to Portal</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="hero-stats">
+    <div class="stat-tile">
+      <div class="num">{{ total_units }}</div>
+      <div class="lbl">Blood Units in Stock</div>
+    </div>
+    <div class="stat-tile">
+      <div class="num">{{ available_donors }}<span style="font-size: 1rem; color: var(--muted);">/{{ total_donors }}</span></div>
+      <div class="lbl">Available Donors</div>
+    </div>
+    <div class="stat-tile">
+      <div class="num">{{ open_requests | length }}</div>
+      <div class="lbl">Active Requests</div>
+    </div>
+    <div class="stat-tile">
+      <div class="num">{{ emergency_count }}</div>
+      <div class="lbl">Emergency Appeals</div>
+    </div>
+  </div>
+</section>
+
+<h2 class="section-heading">Live Blood Bank Inventory</h2>
+<div class="blood-grid">
+  {% for item in inventory %}
+    {% set units = item.units_available | int %}
+    {% set threshold = item.min_threshold | int %}
+    {% set pct = [100, (units * 4)] | min %}
+    <div class="blood-card">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
+        <span class="blood-type">{{ item.blood_group }}</span>
+        {% if units <= 2 %}
+          <span class="badge badge-danger">Critical</span>
+        {% elif units <= threshold %}
+          <span class="badge badge-warning">Low Stock</span>
+        {% else %}
+          <span class="badge badge-success">Healthy</span>
+        {% endif %}
+      </div>
+      <div style="font-size: 1.45rem; font-weight: 800;">
+        {{ units }} <span style="font-size: 0.85rem; color: var(--muted); font-weight: 600;">units</span>
+      </div>
+      <div class="meter"><div class="meter-fill" style="width: {{ pct }}%;"></div></div>
+    </div>
+  {% endfor %}
+</div>
+
+{% if open_requests %}
+<h2 class="section-heading">Active Blood Appeals</h2>
+<div class="grid grid-2">
+  {% for r in open_requests %}
+    <div class="card">
+      <div class="card-header" style="margin-bottom: 0.55rem;">
+        <div style="display: flex; align-items: center; gap: 0.55rem;">
+          <span class="blood-chip">{{ r.blood_group }}</span>
+          <strong>{{ r.hospital_name }}</strong>
+        </div>
+        <span class="badge {{ 'badge-danger' if r.urgency == 'Emergency' else ('badge-warning' if r.urgency == 'Urgent' else 'badge-neutral') }}">
+          {{ r.urgency }}
+        </span>
+      </div>
+      <p style="font-size: 0.88rem; color: var(--muted); margin-bottom: 0.75rem;">
+        {{ r.units_needed }} unit(s) needed in <strong>{{ r.city }}</strong> &middot; Status: <strong>{{ r.status }}</strong>
+      </p>
+      {% if current_user %}
+        <a href="{{ url_for('request_detail', request_id=r.request_id) }}" class="btn btn-outline btn-sm">Track &amp; Match Donors</a>
+      {% else %}
+        <a href="{{ url_for('login') }}" class="btn btn-outline btn-sm">Sign In to Respond</a>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="section-heading">Platform Features</h2>
+<div class="grid grid-4">
+  <div class="card">
+    <h3 class="card-title" style="margin-bottom: 0.4rem;">Donor Search</h3>
+    <p style="color: var(--muted); font-size: 0.88rem;">
+      Filter donors by exact or ABO/Rh-compatible blood group, city, availability, and 56-day cooldown status.
+    </p>
+  </div>
+  <div class="card">
+    <h3 class="card-title" style="margin-bottom: 0.4rem;">Auto Matching</h3>
+    <p style="color: var(--muted); font-size: 0.88rem;">
+      Every new blood request automatically ranks compatible donors by blood type, city proximity, and readiness.
+    </p>
+  </div>
+  <div class="card">
+    <h3 class="card-title" style="margin-bottom: 0.4rem;">Smart Scheduling</h3>
+    <p style="color: var(--muted); font-size: 0.88rem;">
+      Prevent double-booking conflicts, reschedule slots, and auto-increment inventory when donations complete.
+    </p>
+  </div>
+  <div class="card">
+    <h3 class="card-title" style="margin-bottom: 0.4rem;">Request Tracking</h3>
+    <p style="color: var(--muted); font-size: 0.88rem;">
+      End-to-end audit timeline from submission to donor matching, approval, and fulfillment.
+    </p>
+  </div>
+</div>
+{% endblock %}

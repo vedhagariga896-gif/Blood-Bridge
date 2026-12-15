@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}BloodBridge — Blood Donation &amp; Matching Platform{% endblock %}</title>
+  <style>
+    :root {
+      --red-600: #dc2626;
+      --red-700: #b91c1c;
+      --red-800: #991b1b;
+      --red-50: #fef2f2;
+      --red-100: #fee2e2;
+      --red-200: #fecaca;
+      --bg: #fffafa;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #f1e4e4;
+      --border-neutral: #e2e8f0;
+      --success: #15803d;
+      --success-bg: #dcfce7;
+      --warning: #b45309;
+      --warning-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+      --radius: 16px;
+      --shadow: 0 6px 24px rgba(185, 28, 28, 0.06);
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(180deg, #fff5f5 0%, #ffffff 280px, #fffafa 100%);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* Mode Strip */
+    .mode-strip {
+      background: var(--red-800);
+      color: #fff;
+      font-size: 0.8rem;
+      text-align: center;
+      padding: 0.38rem 1rem;
+      letter-spacing: 0.01em;
+    }
+    .mode-strip strong { color: #fecaca; }
+
+    /* Navbar */
+    .navbar {
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom: 1px solid var(--red-100);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(10px);
+    }
+
+    .nav-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0.78rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.9rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 900;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+      color: var(--red-800);
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
+      font-weight: 900;
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.28);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-link {
+      padding: 0.48rem 0.82rem;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #475569;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-link:hover,
+    .nav-link.active {
+      background: var(--red-50);
+      color: var(--red-600);
+    }
+
+    .nav-user {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .role-pill {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 0.24rem 0.6rem;
+      border-radius: 999px;
+      background: var(--red-50);
+      color: var(--red-700);
+      border: 1px solid var(--red-200);
+    }
+
+    .menu-toggle {
+      display: none;
+      background: #fff;
+      border: 1px solid var(--red-200);
+      color: var(--red-700);
+      border-radius: 9px;
+      padding: 0.42rem 0.72rem;
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 1.65rem 1.25rem 3rem;
+      flex: 1;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.6rem 1.1rem;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+      font-family: inherit;
+    }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.22);
+    }
+    .btn-primary:hover { background: var(--red-700); }
+
+    .btn-outline {
+      background: #fff;
+      color: var(--red-700);
+      border-color: var(--red-200);
+    }
+    .btn-outline:hover { background: var(--red-50); }
+
+    .btn-neutral {
+      background: #fff;
+      color: #334155;
+      border-color: var(--border-neutral);
+    }
+    .btn-neutral:hover { background: #f8fafc; }
+
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { background: #166534; }
+
+    .btn-danger { background: var(--red-700); color: #fff; }
+    .btn-danger:hover { background: var(--red-800); }
+
+    .btn-sm {
+      padding: 0.36rem 0.72rem;
+      font-size: 0.8rem;
+      border-radius: 8px;
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem;
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.9rem;
+      margin-bottom: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .card-title { font-size: 1.08rem; font-weight: 800; color: var(--text); }
+
+    .grid { display: grid; gap: 1.15rem; }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    /* Alerts */
+    .flash-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .alert {
+      padding: 0.82rem 1rem;
+      border-radius: 11px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      border: 1px solid transparent;
+    }
+    .alert-success { background: var(--success-bg); color: var(--success); border-color: #bbf7d0; }
+    .alert-warning { background: var(--warning-bg); color: var(--warning); border-color: #fde68a; }
+    .alert-danger  { background: var(--danger-bg); color: var(--danger); border-color: var(--red-200); }
+    .alert-info    { background: var(--info-bg); color: var(--info); border-color: #bfdbfe; }
+
+    .alert-close {
+      background: transparent;
+      border: none;
+      font-size: 1.15rem;
+      cursor: pointer;
+      color: inherit;
+      opacity: 0.75;
+    }
+
+    /* Badges & Blood Chip */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.22rem 0.62rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-success { background: var(--success-bg); color: var(--success); }
+    .badge-warning { background: var(--warning-bg); color: var(--warning); }
+    .badge-danger  { background: var(--danger-bg); color: var(--danger); }
+    .badge-info    { background: var(--info-bg); color: var(--info); }
+    .badge-neutral { background: #f1f5f9; color: #334155; }
+    .badge-red     { background: var(--red-600); color: #fff; }
+
+    .blood-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      padding: 0.22rem 0.55rem;
+      border-radius: 8px;
+      background: var(--red-50);
+      color: var(--red-700);
+      border: 1px solid var(--red-200);
+      font-weight: 900;
+      font-size: 0.84rem;
+    }
+
+    /* Forms */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.32rem;
+      margin-bottom: 0.9rem;
+    }
+    label { font-size: 0.84rem; font-weight: 700; color: #334155; }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      border: 1px solid var(--border-neutral);
+      border-radius: 10px;
+      font-size: 0.92rem;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--red-600);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .checkbox-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--red-600);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.89rem; }
+    th, td {
+      padding: 0.78rem 0.72rem;
+      text-align: left;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    th {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--red-800);
+      font-weight: 800;
+      background: var(--red-50);
+    }
+    tr:hover td { background: #fff8f8; }
+
+    .page-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.45rem;
+      flex-wrap: wrap;
+    }
+    .page-title {
+      font-size: 1.72rem;
+      font-weight: 900;
+      letter-spacing: -0.025em;
+      color: #0f172a;
+    }
+    .page-subtitle { color: var(--muted); font-size: 0.94rem; margin-top: 0.2rem; }
+
+    /* Modal Dialog */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.52);
+      z-index: 100;
+      padding: 1.25rem;
+      align-items: center;
+      justify-content: center;
+      overflow-y: auto;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: #fff;
+      border: 1px solid var(--red-100);
+      border-radius: 18px;
+      width: 100%;
+      max-width: 560px;
+      padding: 1.5rem;
+      box-shadow: 0 24px 50px rgba(15, 23, 42, 0.25);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    footer {
+      background: #fff;
+      border-top: 1px solid var(--red-100);
+      padding: 1.25rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    @media (max-width: 960px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 760px) {
+      .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .menu-toggle { display: inline-flex; }
+      .nav-links {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        padding-top: 0.5rem;
+      }
+      .nav-links.open { display: flex; }
+      .nav-inner { flex-wrap: wrap; }
+      .nav-user { width: 100%; justify-content: space-between; padding-top: 0.35rem; }
+    }
+  </style>
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <div class="mode-strip">
+    {% if local_mode %}
+      <strong>BloodBridge Local Mode:</strong> Persistent JSON storage active &middot; AWS DynamoDB &amp; SNS ready when deployed to EC2.
+    {% else %}
+      <strong>BloodBridge Cloud Mode:</strong> Connected to Amazon DynamoDB &amp; Amazon SNS ({{ storage_mode | upper }}).
+    {% endif %}
+  </div>
+
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="{{ url_for('index') }}" class="brand">
+        <span class="brand-mark">+</span>
+        <span>BloodBridge</span>
+      </a>
+
+      <button type="button" class="menu-toggle" id="menuToggle" aria-label="Toggle navigation">&#9776;</button>
+
+      <nav class="nav-links" id="navLinks">
+        <a href="{{ url_for('index') }}" class="nav-link {% if request.endpoint == 'index' %}active{% endif %}">Home</a>
+        {% if current_user %}
+          <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}">Dashboard</a>
+          <a href="{{ url_for('donors_page') }}" class="nav-link {% if request.endpoint == 'donors_page' %}active{% endif %}">Donor Search</a>
+          <a href="{{ url_for('inventory') }}" class="nav-link {% if request.endpoint == 'inventory' %}active{% endif %}">Inventory</a>
+          <a href="{{ url_for('requests_page') }}" class="nav-link {% if request.endpoint in ('requests_page', 'request_detail') %}active{% endif %}">Requests</a>
+          <a href="{{ url_for('schedules_page') }}" class="nav-link {% if request.endpoint == 'schedules_page' %}active{% endif %}">Schedules</a>
+          <a href="{{ url_for('profile') }}" class="nav-link {% if request.endpoint == 'profile' %}active{% endif %}">Profile</a>
+        {% endif %}
+      </nav>
+
+      <div class="nav-user">
+        {% if current_user %}
+          <span class="role-pill">{{ current_user.role }}</span>
+          <span style="font-size: 0.86rem; font-weight: 700;">{{ current_user.full_name }}</span>
+          <a href="{{ url_for('logout') }}" class="btn btn-outline btn-sm">Sign Out</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" class="btn btn-outline btn-sm">Sign In</a>
+          <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm">Join as Donor</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" id="flashStack">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="Close">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer>
+    BloodBridge Blood Bank &amp; Donor Matching Platform &middot; Flask + AWS DynamoDB + Amazon SNS + EC2/Nginx
+  </footer>
+
+  <script>
+    (function () {
+      const toggle = document.getElementById("menuToggle");
+      const nav = document.getElementById("navLinks");
+      if (toggle && nav) {
+        toggle.addEventListener("click", function () {
+          nav.classList.toggle("open");
+        });
+      }
+
+      const alerts = document.querySelectorAll(".flash-stack .alert:not(.alert-danger)");
+      setTimeout(function () {
+        alerts.forEach(function (el) {
+          el.style.transition = "opacity 0.35s ease";
+          el.style.opacity = "0";
+          setTimeout(function () { el.remove(); }, 350);
+        });
+      }, 6500);
+    })();
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("open");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.classList.contains("modal-backdrop")) {
+        e.target.classList.remove("open");
+      }
+    });
+  </script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

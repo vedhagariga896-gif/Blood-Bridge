@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Sign In — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .auth-wrap { max-width: 470px; margin: 2rem auto; }
+  .pwd-wrap { position: relative; }
+  .pwd-toggle {
+    position: absolute;
+    right: 0.65rem;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    color: var(--red-600);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .demo-box {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px dashed var(--red-200);
+  }
+  .demo-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="auth-wrap">
+  <div class="card">
+    <h1 class="page-title" style="font-size: 1.55rem; margin-bottom: 0.25rem;">Sign in to BloodBridge</h1>
+    <p class="page-subtitle" style="margin-bottom: 1.3rem;">Access your donor, recipient, or administrator portal.</p>
+
+    <form method="POST" action="{{ url_for('login') }}">
+      <div class="form-group">
+        <label for="email">Email Address</label>
+        <input type="email" id="email" name="email" placeholder="you@example.com" required />
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <div class="pwd-wrap">
+          <input type="password" id="password" name="password" placeholder="Enter your password" required />
+          <button type="button" class="pwd-toggle" id="togglePwd">Show</button>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 0.4rem;">Sign In</button>
+    </form>
+
+    <div class="demo-box">
+      <div style="font-size: 0.82rem; color: var(--muted); font-weight: 700;">Sample Predefined Accounts (Click to Fill):</div>
+      <div class="demo-btns">
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('admin@bloodbridge.org','Admin@123')">Admin</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('donor@bloodbridge.org','Donor@123')">Donor (O-)</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('recipient@bloodbridge.org','Recipient@123')">Recipient</button>
+      </div>
+    </div>
+
+    <p style="margin-top: 1.2rem; text-align: center; font-size: 0.9rem; color: var(--muted);">
+      New to BloodBridge? <a href="{{ url_for('register') }}" style="color: var(--red-600); font-weight: 800;">Register here</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.getElementById("togglePwd").addEventListener("click", function () {
+    const pwd = document.getElementById("password");
+    const isHidden = pwd.type === "password";
+    pwd.type = isHidden ? "text" : "password";
+    this.textContent = isHidden ? "Hide" : "Show";
+  });
+
+  function fillDemo(email, pass) {
+    document.getElementById("email").value = email;
+    document.getElementById("password").value = pass;
+  }
+</script>
+{% endblock %}

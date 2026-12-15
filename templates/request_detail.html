@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Track {{ req_item.request_id }} — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.4rem;
+  }
+  .step-box {
+    border: 1px solid var(--border-neutral);
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    background: #fff;
+  }
+  .step-box.done {
+    border-color: var(--red-200);
+    background: var(--red-50);
+  }
+  .step-box.current {
+    border-color: var(--red-600);
+    background: #fff1f2;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
+  }
+  .timeline-item {
+    border-left: 3px solid var(--red-200);
+    padding: 0.45rem 0 0.7rem 1rem;
+    margin-left: 0.4rem;
+  }
+  @media (max-width: 760px) {
+    .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Request Tracking: {{ req_item.request_id }}</h1>
+    <p class="page-subtitle">
+      Patient: <strong>{{ req_item.patient_name or req_item.recipient_name }}</strong> &middot;
+      Hospital: <strong>{{ req_item.hospital_name }}, {{ req_item.city }}</strong>
+    </p>
+  </div>
+  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+    <a href="{{ url_for('requests_page') }}" class="btn btn-neutral">Back to Requests</a>
+    {% if current_user.role in ('admin', 'recipient') and req_item.status in ('Pending', 'Matched') %}
+      <form method="POST" action="{{ url_for('auto_match_request', request_id=req_item.request_id) }}">
+        <button type="submit" class="btn btn-primary">Run Auto-Match</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Progress Stepper -->
+{% set stage_order = {'Pending': 1, 'Matched': 2, 'Approved': 3, 'Fulfilled': 4} %}
+{% set cur_stage = stage_order.get(req_item.status, 0) %}
+<div class="stepper">
+  {% for label, idx in [('1. Pending', 1), ('2. Donor Matched', 2), ('3. Approved', 3), ('4. Fulfilled', 4)] %}
+    <div class="step-box {% if cur_stage > idx %}done{% elif cur_stage == idx %}current{% endif %}">
+      <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= idx else 'var(--muted)' }};">
+        {{ label }}
+      </div>
+      <div style="font-size: 0.78rem; color: var(--muted);">
+        {% if cur_stage > idx %}Completed{% elif cur_stage == idx %}Current Stage{% else %}Waiting{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="grid grid-2" style="align-items: start; margin-bottom: 1.5rem;">
+  <!-- Request Summary & Actions -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Request Details</h2>
+      <span class="badge {{ 'badge-danger' if req_item.urgency == 'Emergency' else ('badge-warning' if req_item.urgency == 'Urgent' else 'badge-neutral') }}">
+        {{ req_item.urgency }}
+      </span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; font-size: 0.9rem; margin-bottom: 1rem;">
+      <div><strong>Blood Group:</strong> <span class="blood-chip">{{ req_item.blood_group }}</span></div>
+      <div><strong>Units Needed:</strong> {{ req_item.units_needed }} unit(s)</div>
+      <div><strong>Bank Stock ({{ req_item.blood_group }}):</strong> {{ inv_units }} unit(s)</div>
+      <div><strong>Status:</strong> <strong>{{ req_item.status }}</strong></div>
+      <div><strong>Contact Phone:</strong> {{ req_item.contact_phone }}</div>
+      <div><strong>Needed By:</strong> {{ req_item.needed_by or 'Immediate' }}</div>
+      <div style="grid-column: span 2;">
+        <strong>Matched Donor:</strong>
+        {% if req_item.matched_donor_name %}
+          <span class="badge badge-info">{{ req_item.matched_donor_name }} ({{ req_item.matched_donor_email }})</span>
+        {% else %}
+          <span style="color: var(--muted);">Not yet assigned</span>
+        {% endif %}
+      </div>
+      <div style="grid-column: span 2;">
+        <strong>Notes:</strong> {{ req_item.notes or 'No clinical notes added.' }}
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+      {% if current_user.role == 'admin' and req_item.status in ('Pending', 'Matched', 'Approved') %}
+        {% if req_item.status in ('Pending', 'Matched') %}
+          <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+            <input type="hidden" name="status" value="Approved" />
+            <button type="submit" class="btn btn-outline btn-sm">Approve Request</button>
+          </form>
+        {% endif %}
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Fulfilled" />
+          <button type="submit" class="btn btn-success btn-sm">Fulfill &amp; Deduct Stock</button>
+        </form>
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Cancelled" />
+          <button type="submit" class="btn btn-danger btn-sm">Cancel Request</button>
+        </form>
+      {% elif req_item.recipient_email == current_user.email and req_item.status in ('Pending', 'Matched') %}
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Cancelled" />
+          <button type="submit" class="btn btn-outline btn-sm">Cancel My Request</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Audit Timeline -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Tracking Timeline</h2>
+      <span class="badge badge-neutral">{{ (req_item.timeline or []) | length }} events</span>
+    </div>
+    {% if req_item.timeline %}
+      {% for ev in req_item.timeline | reverse %}
+        <div class="timeline-item">
+          <div style="font-weight: 800; font-size: 0.88rem; color: var(--red-700);">{{ ev.status }}</div>
+          <div style="font-size: 0.88rem;">{{ ev.note }}</div>
+          <div style="font-size: 0.76rem; color: var(--muted);">{{ ev.timestamp }} &middot; by {{ ev.actor }}</div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p style="color: var(--muted);">Created at {{ req_item.created_at }}</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Automatic Compatibility Matching Results -->
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Automatic Compatible Donor Matches ({{ req_item.blood_group }})</h2>
+      <p style="font-size: 0.85rem; color: var(--muted);">
+        Compatible blood groups: <strong>{{ compatible_donor_groups[req_item.blood_group] | join(', ') }}</strong>
+      </p>
+    </div>
+    <span class="badge badge-danger">{{ matches | length }} compatible donor(s)</span>
+  </div>
+
+  {% if matches %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Match Score</th>
+            <th>Donor</th>
+            <th>Blood Group</th>
+            <th>City &amp; Phone</th>
+            <th>Readiness</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in matches %}
+            <tr>
+              <td><strong style="color: var(--red-700);">{{ m.score }}/100</strong></td>
+              <td>
+                <strong>{{ m.donor.full_name }}</strong><br />
+                <span style="font-size: 0.78rem; color: var(--muted);">{{ m.donor.email }}</span>
+              </td>
+              <td>
+                <span class="blood-chip">{{ m.donor.blood_group }}</span>
+                <span class="badge {{ 'badge-red' if m.match_type == 'Exact Match' else 'badge-info' }}">{{ m.match_type }}</span>
+              </td>
+              <td>
+                {{ m.donor.city }}
+                {% if m.same_city %}<span class="badge badge-success">Same City</span>{% endif %}<br />
+                <span style="font-size: 0.8rem; color: var(--muted);">{{ m.donor.phone }}</span>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-success' if m.available else 'badge-neutral' }}">
+                  {{ "Available" if m.available else "Unavailable" }}
+                </span>
+                <span class="badge {{ 'badge-info' if m.eligible else 'badge-warning' }}">{{ m.eligibility_label }}</span>
+              </td>
+              <td>
+                {% if req_item.matched_donor_email == m.donor.email %}
+                  <span class="badge badge-success">Currently Assigned</span>
+                {% elif current_user.role in ('admin', 'recipient') or (current_user.role == 'donor' and current_user.email == m.donor.email) %}
+                  <form method="POST" action="{{ url_for('assign_donor_to_request', request_id=req_item.request_id) }}">
+                    <input type="hidden" name="donor_email" value="{{ m.donor.email }}" />
+                    <button type="submit" class="btn btn-primary btn-sm">
+                      {{ "Volunteer to Donate" if current_user.role == 'donor' else "Assign Donor" }}
+                    </button>
+                  </form>
+                {% else %}
+                  <span style="font-size: 0.8rem; color: var(--muted);">&mdash;</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color: var(--muted);">No compatible donors are currently registered for {{ req_item.blood_group }}.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Register — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .auth-wrap { max-width: 620px; margin: 1.4rem auto; }
+  .strength-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: #fee2e2;
+    overflow: hidden;
+    margin-top: 0.35rem;
+  }
+  .strength-fill { height: 100%; width: 0%; transition: width 0.2s ease, background 0.2s ease; }
+  .donor-extra {
+    background: var(--red-50);
+    border: 1px solid var(--red-100);
+    border-radius: 12px;
+    padding: 0.95rem 1rem;
+    margin-bottom: 1rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="auth-wrap">
+  <div class="card">
+    <h1 class="page-title" style="font-size: 1.55rem; margin-bottom: 0.25rem;">Create BloodBridge Account</h1>
+    <p class="page-subtitle" style="margin-bottom: 1.3rem;">Register as a blood donor, hospital recipient, or administrator.</p>
+
+    <form method="POST" action="{{ url_for('register') }}">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="full_name">Full Name</label>
+          <input type="text" id="full_name" name="full_name" placeholder="Alex Rivera" required />
+        </div>
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" name="email" placeholder="alex@example.com" required />
+        </div>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="form-group">
+          <label for="role">Account Role</label>
+          <select id="role" name="role" required>
+            <option value="donor">Blood Donor</option>
+            <option value="recipient">Recipient / Hospital</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="blood_group">Blood Group</label>
+          <select id="blood_group" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="age">Age</label>
+          <input type="number" id="age" name="age" min="18" max="90" value="25" required />
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="phone">Phone Number</label>
+          <input type="tel" id="phone" name="phone" placeholder="+1-555-0142" required />
+        </div>
+        <div class="form-group">
+          <label for="city">City</label>
+          <input type="text" id="city" name="city" placeholder="Seattle" required />
+        </div>
+      </div>
+
+      <div class="donor-extra" id="donorFields">
+        <div style="font-size: 0.85rem; font-weight: 800; color: var(--red-800); margin-bottom: 0.6rem;">Donor Eligibility &amp; Availability</div>
+        <div class="grid grid-2" style="align-items: center;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="last_donation_date">Last Donation Date (Optional)</label>
+            <input type="date" id="last_donation_date" name="last_donation_date" max="{{ today_date }}" />
+          </div>
+          <label class="checkbox-row" style="margin-top: 1.2rem;">
+            <input type="checkbox" name="is_available" checked />
+            <span>Available for matching &amp; urgent appeals</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password (minimum 6 characters)</label>
+        <input type="password" id="password" name="password" minlength="6" placeholder="Create a strong password" required />
+        <div class="strength-bar"><div class="strength-fill" id="strengthFill"></div></div>
+        <span id="strengthText" style="font-size: 0.78rem; color: var(--muted);"></span>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 0.4rem;">Create Account</button>
+    </form>
+
+    <p style="margin-top: 1.2rem; text-align: center; font-size: 0.9rem; color: var(--muted);">
+      Already registered? <a href="{{ url_for('login') }}" style="color: var(--red-600); font-weight: 800;">Sign in here</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const roleSelect = document.getElementById("role");
+  const donorFields = document.getElementById("donorFields");
+  function syncRoleFields() {
+    donorFields.style.display = roleSelect.value === "donor" ? "block" : "none";
+  }
+  roleSelect.addEventListener("change", syncRoleFields);
+  syncRoleFields();
+
+  const pwdInput = document.getElementById("password");
+  const fill = document.getElementById("strengthFill");
+  const text = document.getElementById("strengthText");
+
+  pwdInput.addEventListener("input", function () {
+    const val = pwdInput.value;
+    let score = 0;
+    if (val.length >= 6) score++;
+    if (val.length >= 10) score++;
+    if (/[A-Z]/.test(val) && /[0-9]/.test(val)) score++;
+    if (/[^A-Za-z0-9]/.test(val)) score++;
+
+    const widths = ["0%", "25%", "50%", "75%", "100%"];
+    const colors = ["#e2e8f0", "#ef4444", "#f59e0b", "#3b82f6", "#16a34a"];
+    const labels = ["", "Weak", "Fair", "Good", "Strong"];
+
+    fill.style.width = widths[score];
+    fill.style.background = colors[score];
+    text.textContent = labels[score] ? "Password strength: " + labels[score] : "";
+  });
+</script>
+{% endblock %}

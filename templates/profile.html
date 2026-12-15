@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}My Profile — BloodBridge{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">My Profile</h1>
+    <p class="page-subtitle">Manage your contact details, blood group, and donor readiness.</p>
+  </div>
+  <span class="role-pill">{{ user_record.role }}</span>
+</div>
+
+<div class="grid grid-2" style="align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Update Account Information</h2>
+    </div>
+    <form method="POST" action="{{ url_for('profile') }}">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label for="full_name">Full Name</label>
+          <input type="text" id="full_name" name="full_name" value="{{ user_record.full_name }}" required />
+        </div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" value="{{ user_record.email }}" disabled style="background: #f8fafc;" />
+        </div>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="form-group">
+          <label for="blood_group">Blood Group</label>
+          <select id="blood_group" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}" {% if user_record.blood_group == bg %}selected{% endif %}>{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="age">Age</label>
+          <input type="number" id="age" name="age" min="18" max="90" value="{{ user_record.age or 25 }}" required />
+        </div>
+        <div class="form-group">
+          <label for="city">City</label>
+          <input type="text" id="city" name="city" value="{{ user_record.city }}" required />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="phone">Phone Number</label>
+        <input type="tel" id="phone" name="phone" value="{{ user_record.phone }}" required />
+      </div>
+
+      {% if user_record.role == 'donor' %}
+      <div class="grid grid-2" style="align-items: center; margin-bottom: 0.75rem;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="last_donation_date">Last Donation Date</label>
+          <input type="date" id="last_donation_date" name="last_donation_date" value="{{ user_record.last_donation_date }}" max="{{ today_date }}" />
+        </div>
+        <label class="checkbox-row" style="margin-top: 1.2rem;">
+          <input type="checkbox" name="is_available" {% if user_record.is_available %}checked{% endif %} />
+          <span>Available for blood matching</span>
+        </label>
+      </div>
+      {% endif %}
+
+      <div class="form-group">
+        <label for="new_password">New Password (leave blank to keep current)</label>
+        <input type="password" id="new_password" name="new_password" minlength="6" placeholder="Optional new password" />
+      </div>
+
+      <button type="submit" class="btn btn-primary">Save Profile Changes</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Compatibility &amp; Donation Summary</h2>
+    </div>
+    <p style="margin-bottom: 0.75rem;">
+      Your Blood Group: <span class="blood-chip">{{ user_record.blood_group }}</span>
+    </p>
+    <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 0.85rem;">
+      <strong>Can donate to:</strong>
+      {{ compatible_recipient_groups[user_record.blood_group] | join(', ') }}
+    </p>
+    <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 1rem;">
+      <strong>Can receive from:</strong>
+      {{ compatible_donor_groups[user_record.blood_group] | join(', ') }}
+    </p>
+    {% if user_record.role == 'donor' %}
+      <div style="background: var(--red-50); border: 1px solid var(--red-100); border-radius: 12px; padding: 0.9rem;">
+        <div style="font-weight: 800; color: var(--red-800);">Completed Donations: {{ user_record.donation_count or 0 }}</div>
+        <div style="font-size: 0.85rem; color: var(--muted);">Last Donation: {{ user_record.last_donation_date or 'None recorded yet' }}</div>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

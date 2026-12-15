@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Blood Inventory — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .inv-card {
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+  }
+  .inv-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--red-600);
+  }
+  .inv-units { font-size: 2rem; font-weight: 900; margin: 0.35rem 0; color: #0f172a; }
+  .meter {
+    height: 7px;
+    border-radius: 999px;
+    background: #fee2e2;
+    overflow: hidden;
+    margin: 0.55rem 0;
+  }
+  .meter-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #ef4444, #b91c1c);
+    border-radius: 999px;
+  }
+  .quick-adjust {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.7rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Blood Bank Inventory</h1>
+    <p class="page-subtitle">Manage stock across all 8 blood groups, quick-adjust units, and trigger low-stock alerts.</p>
+  </div>
+  {% if current_user.role == 'admin' %}
+    <form method="POST" action="{{ url_for('seed_inventory') }}">
+      <button type="submit" class="btn btn-outline">Seed Missing Blood Groups</button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="grid {{ 'grid-3' if current_user.role == 'admin' else 'grid-4' }}" style="align-items: start;">
+  <div style="grid-column: span {{ 2 if current_user.role == 'admin' else 4 }};">
+    {% if inventory %}
+      <div class="grid grid-4" style="grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));">
+        {% for item in inventory %}
+          {% set units = item.units_available | int %}
+          {% set threshold = item.min_threshold | int %}
+          {% set pct = [100, (units * 4)] | min %}
+          <div class="card inv-card"
+               onclick="selectBloodGroup('{{ item.blood_group }}', '{{ units }}', '{{ threshold }}')">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span class="blood-chip" style="font-size: 1rem;">{{ item.blood_group }}</span>
+              {% if units <= 2 %}
+                <span class="badge badge-danger">Critical</span>
+              {% elif units <= threshold %}
+                <span class="badge badge-warning">Low Stock</span>
+              {% else %}
+                <span class="badge badge-success">Healthy</span>
+              {% endif %}
+            </div>
+            <div class="inv-units">{{ units }} <span style="font-size: 0.9rem; color: var(--muted); font-weight: 600;">units</span></div>
+            <div class="meter"><div class="meter-fill" style="width: {{ pct }}%;"></div></div>
+            <div style="font-size: 0.78rem; color: var(--muted);">
+              Threshold: {{ threshold }} units<br />
+              Donates to: {{ compatible_recipient_groups[item.blood_group] | join(', ') }}
+            </div>
+
+            {% if current_user.role == 'admin' %}
+              <div class="quick-adjust" onclick="event.stopPropagation();">
+                <form method="POST" action="{{ url_for('adjust_inventory') }}">
+                  <input type="hidden" name="blood_group" value="{{ item.blood_group }}" />
+                  <input type="hidden" name="delta" value="1" />
+                  <button type="submit" class="btn btn-outline btn-sm">+1 Unit</button>
+                </form>
+                <form method="POST" action="{{ url_for('adjust_inventory') }}">
+                  <input type="hidden" name="blood_group" value="{{ item.blood_group }}" />
+                  <input type="hidden" name="delta" value="-1" />
+                  <button type="submit" class="btn btn-neutral btn-sm">-1 Unit</button>
+                </form>
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="card">
+        <p style="color: var(--muted);">No inventory records found. Click <strong>Seed Missing Blood Groups</strong> above.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if current_user.role == 'admin' %}
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Set Exact Stock Level</h2>
+      <span class="badge badge-danger">Admin</span>
+    </div>
+    <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem;">
+      Click any blood group card to pre-fill this form. Drops at or below threshold trigger a low-stock alert.
+    </p>
+    <form method="POST" action="{{ url_for('update_inventory') }}">
+      <div class="form-group">
+        <label for="blood_group">Blood Group</label>
+        <select id="blood_group" name="blood_group" required>
+          {% for bg in blood_groups %}
+            <option value="{{ bg }}">{{ bg }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="units_available">Units Available</label>
+        <input type="number" id="units_available" name="units_available" min="0" value="10" required />
+      </div>
+      <div class="form-group">
+        <label for="min_threshold">Minimum Alert Threshold</label>
+        <input type="number" id="min_threshold" name="min_threshold" min="1" value="5" required />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width: 100%;">Save Inventory Update</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function selectBloodGroup(bg, units, threshold) {
+    const bgSelect = document.getElementById("blood_group");
+    const unitsInput = document.getElementById("units_available");
+    const thresholdInput = document.getElementById("min_threshold");
+    if (bgSelect && unitsInput && thresholdInput) {
+      bgSelect.value = bg;
+      unitsInput.value = units;
+      thresholdInput.value = threshold;
+      unitsInput.focus();
+    }
+  }
+</script>
+{% endblock %}

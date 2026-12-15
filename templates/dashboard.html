@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .kpi-card { display: flex; flex-direction: column; gap: 0.25rem; }
+  .kpi-val { font-size: 2.05rem; font-weight: 900; color: var(--red-600); line-height: 1.1; }
+  .kpi-label { font-size: 0.84rem; font-weight: 700; color: var(--muted); }
+  .aws-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    background: var(--red-50);
+    color: var(--red-800);
+    padding: 0.26rem 0.55rem;
+    border-radius: 7px;
+    word-break: break-all;
+    display: inline-block;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 44px 1fr 48px;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.55rem;
+  }
+  .bar-track {
+    height: 11px;
+    background: #fee2e2;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #ef4444, #b91c1c);
+    border-radius: 999px;
+  }
+  .bar-fill.low { background: #dc2626; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Welcome, {{ current_user.full_name }}</h1>
+    <p class="page-subtitle">
+      Role: <strong style="text-transform: capitalize;">{{ current_user.role }}</strong> &middot;
+      Blood Group: <span class="blood-chip">{{ current_user.blood_group }}</span> &middot;
+      City: {{ current_user.city }}
+    </p>
+  </div>
+  <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+    <a href="{{ url_for('donors_page') }}" class="btn btn-outline">Search Donors</a>
+    {% if current_user.role in ('donor', 'admin') %}
+      <a href="{{ url_for('schedules_page') }}" class="btn btn-primary">Schedule Donation</a>
+    {% endif %}
+    {% if current_user.role in ('recipient', 'admin') %}
+      <a href="{{ url_for('requests_page') }}" class="btn btn-primary">Blood Requests</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- KPI Row -->
+<div class="grid grid-4" style="margin-bottom: 1.5rem;">
+  <div class="card kpi-card">
+    <span class="kpi-label">Total Units in Stock</span>
+    <span class="kpi-val">{{ total_units }}</span>
+  </div>
+  <div class="card kpi-card">
+    <span class="kpi-label">Low / Critical Groups</span>
+    <span class="kpi-val">{{ low_stock_groups | length }}</span>
+  </div>
+  <div class="card kpi-card">
+    <span class="kpi-label">Emergency Requests</span>
+    <span class="kpi-val">{{ open_emergencies }}</span>
+  </div>
+  <div class="card kpi-card">
+    {% if current_user.role == 'admin' %}
+      <span class="kpi-label">Available Donors</span>
+      <span class="kpi-val">{{ donors_count }}<span style="font-size: 1rem; color: var(--muted);">/{{ total_donors }}</span></span>
+    {% elif current_user.role == 'donor' %}
+      <span class="kpi-label">Your Readiness</span>
+      <span class="kpi-val" style="font-size: 1.25rem; padding-top: 0.35rem;">
+        {{ "Available" if current_user.is_available else "Unavailable" }}
+      </span>
+    {% else %}
+      <span class="kpi-label">Your Active Requests</span>
+      <span class="kpi-val">{{ requests_list | length }}</span>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Role Controls + Inventory Chart -->
+<div class="grid grid-2" style="margin-bottom: 1.5rem; align-items: start;">
+  {% if current_user.role == 'donor' %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Donor Controls &amp; SNS Alerts</h2>
+        <span class="badge {{ 'badge-success' if current_user.is_available else 'badge-neutral' }}">
+          {{ "Available" if current_user.is_available else "Unavailable" }}
+        </span>
+      </div>
+      <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 0.9rem;">
+        Completed donations: <strong>{{ current_user.donation_count or 0 }}</strong> &middot;
+        Can donate to: <strong>{{ compatible_recipient_groups[current_user.blood_group] | join(', ') }}</strong>
+      </p>
+      <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem;">
+        <form method="POST" action="{{ url_for('toggle_availability') }}">
+          <button type="submit" class="btn {{ 'btn-neutral' if current_user.is_available else 'btn-success' }}">
+            {{ "Switch to Unavailable" if current_user.is_available else "Mark Myself Available" }}
+          </button>
+        </form>
+        <a href="{{ url_for('profile') }}" class="btn btn-outline">Edit Profile</a>
+      </div>
+      <form method="POST" action="{{ url_for('subscribe_alerts') }}" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <input type="email" name="email" value="{{ current_user.email }}" required style="flex: 1; min-width: 200px;" />
+        <button type="submit" class="btn btn-primary btn-sm">Subscribe to SNS Alerts</button>
+      </form>
+    </div>
+  {% elif current_user.role == 'recipient' %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Track Request &amp; SNS Updates</h2>
+      </div>
+      <form method="GET" action="{{ url_for('track_lookup') }}" style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
+        <input type="text" name="request_id" placeholder="Enter Request ID (e.g. req-1001)" required />
+        <button type="submit" class="btn btn-primary btn-sm">Track</button>
+      </form>
+      <form method="POST" action="{{ url_for('subscribe_alerts') }}" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <input type="email" name="email" value="{{ current_user.email }}" required style="flex: 1; min-width: 200px;" />
+        <button type="submit" class="btn btn-outline btn-sm">Subscribe Email via SNS</button>
+      </form>
+    </div>
+  {% elif current_user.role == 'admin' %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Emergency SNS Broadcast</h2>
+        <span class="badge badge-danger">Amazon SNS</span>
+      </div>
+      <form method="POST" action="{{ url_for('broadcast_alert') }}" style="margin-bottom: 1rem;">
+        <div class="form-group">
+          <label for="subject">Alert Subject</label>
+          <input type="text" id="subject" name="subject" value="[URGENT] BloodBridge Emergency Donor Appeal" required />
+        </div>
+        <div class="form-group">
+          <label for="message">Broadcast Message</label>
+          <textarea id="message" name="message" rows="2" placeholder="Urgent need for O- and B- donors in Seattle..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-danger btn-sm">Send Emergency Broadcast</button>
+      </form>
+
+      {% if cloud_status %}
+        <div style="border-top: 1px dashed var(--red-200); padding-top: 0.85rem; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.4rem;">
+          <div><strong>Storage / IAM:</strong> <span class="aws-pill">{{ cloud_status.iam_identity }}</span></div>
+          <div><strong>Region:</strong> <span class="aws-pill">{{ cloud_status.region }}</span></div>
+          <form method="POST" action="{{ url_for('admin_reset_sample_data') }}" style="margin-top: 0.35rem;"
+                onsubmit="return confirm('Reset sample donors, inventory, requests, and schedules to defaults?');">
+            <button type="submit" class="btn btn-neutral btn-sm">Restore Sample Data</button>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <!-- Inventory Bar Breakdown -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Inventory Distribution</h2>
+      <a href="{{ url_for('inventory') }}" class="btn btn-outline btn-sm">Manage Stock</a>
+    </div>
+    {% for item in inventory %}
+      {% set units = item.units_available | int %}
+      {% set threshold = item.min_threshold | int %}
+      {% set width_pct = ((units / max_units) * 100) | round(0) | int %}
+      <div class="bar-row">
+        <span class="blood-chip">{{ item.blood_group }}</span>
+        <div class="bar-track">
+          <div class="bar-fill {% if units <= threshold %}low{% endif %}" style="width: {{ width_pct }}%;"></div>
+        </div>
+        <span style="font-size: 0.84rem; font-weight: 800; text-align: right;">{{ units }}u</span>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% if current_user.role == 'admin' and match_summaries %}
+<!-- Admin Automatic Matching Readiness -->
+<div class="card" style="margin-bottom: 1.5rem;">
+  <div class="card-header">
+    <h2 class="card-title">Automatic Matching Readiness (Open Requests)</h2>
+    <a href="{{ url_for('requests_page') }}" class="btn btn-outline btn-sm">All Requests</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Request</th>
+          <th>Group &amp; Urgency</th>
+          <th>Compatible Available Donors</th>
+          <th>Top Ranked Match</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ms in match_summaries %}
+          <tr>
+            <td>
+              <strong>{{ ms.request.request_id }}</strong> &middot; {{ ms.request.hospital_name }}<br />
+              <span style="font-size: 0.78rem; color: var(--muted);">{{ ms.request.city }}</span>
+            </td>
+            <td>
+              <span class="blood-chip">{{ ms.request.blood_group }}</span>
+              <span class="badge {{ 'badge-danger' if ms.request.urgency == 'Emergency' else 'badge-warning' }}">{{ ms.request.urgency }}</span>
+            </td>
+            <td><strong>{{ ms.match_count }}</strong> donor(s) ready</td>
+            <td>
+              {% if ms.top_match %}
+                <strong>{{ ms.top_match.donor.full_name }}</strong>
+                ({{ ms.top_match.donor.blood_group }}, score {{ ms.top_match.score }}/100)
+              {% else %}
+                <span style="color: var(--muted);">No available match</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+                <a href="{{ url_for('request_detail', request_id=ms.request.request_id) }}" class="btn btn-outline btn-sm">Track</a>
+                <form method="POST" action="{{ url_for('auto_match_request', request_id=ms.request.request_id) }}">
+                  <button type="submit" class="btn btn-primary btn-sm">Auto-Match</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Recent Requests & Schedules -->
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">{{ "Compatible Open Requests" if current_user.role == "donor" else "Recent Blood Requests" }}</h2>
+      <a href="{{ url_for('requests_page') }}" class="btn btn-outline btn-sm">View All</a>
+    </div>
+    {% if requests_list %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Group</th>
+              <th>Hospital</th>
+              <th>Status</th>
+              <th>Track</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in requests_list %}
+              <tr>
+                <td><strong>{{ r.request_id }}</strong></td>
+                <td><span class="blood-chip">{{ r.blood_group }}</span></td>
+                <td>{{ r.hospital_name }}</td>
+                <td>
+                  <span class="badge {{ 'badge-success' if r.status == 'Fulfilled' else ('badge-info' if r.status in ('Approved', 'Matched') else 'badge-warning') }}">
+                    {{ r.status }}
+                  </span>
+                </td>
+                <td><a href="{{ url_for('request_detail', request_id=r.request_id) }}" class="btn btn-outline btn-sm">Open</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color: var(--muted); font-size: 0.9rem;">No blood requests to display.</p>
+    {% endif %}
+  </div>
+
+  {% if current_user.role in ('donor', 'admin') %}
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Upcoming Appointments</h2>
+      <a href="{{ url_for('schedules_page') }}" class="btn btn-outline btn-sm">Manage</a>
+    </div>
+    {% if schedules_list %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Donor</th>
+              <th>Type &amp; Date</th>
+              <th>Center</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in schedules_list %}
+              <tr>
+                <td>{{ s.donor_name }} <span class="blood-chip">{{ s.blood_group }}</span></td>
+                <td>{{ s.donation_type or 'Whole Blood' }}<br /><span style="font-size: 0.78rem; color: var(--muted);">{{ s.donation_date }}</span></td>
+                <td>{{ s.center_name }}</td>
+                <td>
+                  <span class="badge {{ 'badge-success' if s.status == 'Completed' else ('badge-info' if s.status == 'Scheduled' else 'badge-neutral') }}">
+                    {{ s.status }}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color: var(--muted); font-size: 0.9rem;">No donor schedules found.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
