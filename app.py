@@ -25,7 +25,6 @@ import logging
 import os
 import threading
 import uuid
-arn:aws:sns:ap-southeast-2:658788132508:Blooddonor:a3ca0a88-2c62-4e36-b423-fb16850bc0a7
 
 # ---------------- AWS CONNECTION ----------------
 REGION = os.environ.get("AWS_REGION", "ap-south-1")
