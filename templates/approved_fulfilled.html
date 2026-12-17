@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Approved &amp; Fulfilled Requests — BloodBridge{% endblock %}
+
+{% block extra_css %}
+<style>
+  .kpi-val { font-size: 2rem; font-weight: 900; color: var(--red-600); line-height: 1.1; }
+  .kpi-lbl { font-size: 0.84rem; font-weight: 700; color: var(--muted); }
+  .tab-bar {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.15rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Approved &amp; Fulfilled Requests</h1>
+    <p class="page-subtitle">Manage approved blood requests ready for dispatch and inspect completed fulfillment history.</p>
+  </div>
+  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+    <a href="{{ url_for('requests_page') }}" class="btn btn-outline">All Requests</a>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-neutral">Dashboard</a>
+  </div>
+</div>
+
+<!-- KPI Summary -->
+<div class="grid grid-3" style="margin-bottom: 1.5rem;">
+  <div class="card">
+    <div class="kpi-lbl">Approved (Awaiting Fulfillment)</div>
+    <div class="kpi-val">{{ approved_list | length }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-lbl">Fulfilled Requests</div>
+    <div class="kpi-val">{{ fulfilled_list | length }}</div>
+  </div>
+  <div class="card">
+    <div class="kpi-lbl">Total Units Fulfilled</div>
+    <div class="kpi-val">{{ total_fulfilled_units }}</div>
+  </div>
+</div>
+
+<!-- Section 1: Approved Requests -->
+<div class="card" style="margin-bottom: 1.5rem;">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Approved Requests (Ready to Fulfill)</h2>
+      <p style="font-size: 0.85rem; color: var(--muted);">
+        Administrators, request owners, or matched donors can mark an approved request as Fulfilled.
+      </p>
+    </div>
+    <span class="badge badge-info">{{ approved_list | length }} approved</span>
+  </div>
+
+  {% if approved_list %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID &amp; Patient</th>
+            <th>Group &amp; Units</th>
+            <th>Hospital &amp; City</th>
+            <th>Matched Donor</th>
+            <th>Updated</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in approved_list %}
+            {% set can_act = (current_user.role == 'admin') or (r.recipient_email == current_user.email) or (r.matched_donor_email == current_user.email) %}
+            <tr>
+              <td>
+                <a href="{{ url_for('request_detail', request_id=r.request_id) }}" style="color: var(--red-700); font-weight: 800; text-decoration: underline;">
+                  {{ r.request_id }}
+                </a><br />
+                <span style="font-size: 0.82rem; font-weight: 600;">{{ r.patient_name or r.recipient_name }}</span>
+              </td>
+              <td>
+                <span class="blood-chip">{{ r.blood_group }}</span> &times; {{ r.units_needed }}
+              </td>
+              <td>
+                <strong>{{ r.hospital_name }}</strong><br />
+                <span style="font-size: 0.8rem; color: var(--muted);">{{ r.city }}</span>
+              </td>
+              <td>
+                {% if r.matched_donor_name %}
+                  <span class="badge badge-info">{{ r.matched_donor_name }}</span>
+                {% else %}
+                  <span style="color: var(--muted); font-size: 0.82rem;">Bank Inventory</span>
+                {% endif %}
+              </td>
+              <td style="font-size: 0.8rem; color: var(--muted);">{{ r.updated_at }}</td>
+              <td>
+                <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+                  <a href="{{ url_for('request_detail', request_id=r.request_id) }}" class="btn btn-outline btn-sm">Track</a>
+                  {% if can_act %}
+                    <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
+                      <input type="hidden" name="status" value="Fulfilled" />
+                      <button type="submit" class="btn btn-success btn-sm">Mark Fulfilled</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color: var(--muted); font-size: 0.92rem;">
+      No requests are currently in <strong>Approved</strong> status. Approve a pending or matched request from
+      <a href="{{ url_for('requests_page') }}" style="color: var(--red-600); font-weight: 700;">Blood Requests</a>.
+    </p>
+  {% endif %}
+</div>
+
+<!-- Section 2: Fulfilled Requests -->
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Fulfilled Requests (Completed History)</h2>
+      <p style="font-size: 0.85rem; color: var(--muted);">
+        Completed blood requests with dispatched units and donor attribution.
+      </p>
+    </div>
+    <span class="badge badge-success">{{ fulfilled_list | length }} fulfilled</span>
+  </div>
+
+  {% if fulfilled_list %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID &amp; Patient</th>
+            <th>Group &amp; Units</th>
+            <th>Hospital &amp; City</th>
+            <th>Donor / Source</th>
+            <th>Fulfilled At</th>
+            <th>Timeline</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in fulfilled_list %}
+            <tr>
+              <td>
+                <a href="{{ url_for('request_detail', request_id=r.request_id) }}" style="color: var(--red-700); font-weight: 800; text-decoration: underline;">
+                  {{ r.request_id }}
+                </a><br />
+                <span style="font-size: 0.82rem; font-weight: 600;">{{ r.patient_name or r.recipient_name }}</span>
+              </td>
+              <td>
+                <span class="blood-chip">{{ r.blood_group }}</span> &times; {{ r.units_needed }}
+              </td>
+              <td>
+                <strong>{{ r.hospital_name }}</strong><br />
+                <span style="font-size: 0.8rem; color: var(--muted);">{{ r.city }}</span>
+              </td>
+              <td>
+                {% if r.matched_donor_name %}
+                  <span class="badge badge-success">{{ r.matched_donor_name }}</span>
+                {% else %}
+                  <span class="badge badge-neutral">Blood Bank Stock</span>
+                {% endif %}
+              </td>
+              <td style="font-size: 0.8rem; color: var(--muted);">{{ r.updated_at }}</td>
+              <td>
+                <a href="{{ url_for('request_detail', request_id=r.request_id) }}" class="btn btn-outline btn-sm">View Timeline</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color: var(--muted); font-size: 0.92rem;">No fulfilled blood requests yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

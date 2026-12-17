@@ -1503,7 +1503,12 @@ def requests_page():
         elif user["role"] == "recipient":
             items = [r for r in all_items if r.get("recipient_email") == user["email"]]
         else:
-            items = [r for r in all_items if r.get("status") in ("Pending", "Matched", "Approved")]
+            items = [
+                r
+                for r in all_items
+                if r.get("status") in ("Pending", "Matched", "Approved")
+                or r.get("matched_donor_email") == user["email"]
+            ]
 
         inventory_map = {i["blood_group"]: int(i.get("units_available", 0)) for i in db_get_inventory_all()}
         for r in items:
@@ -1845,6 +1850,40 @@ def assign_donor_to_request(request_id: str):
     return redirect(url_for("request_detail", request_id=request_id))
 
 
+@app.route("/requests/approved-fulfilled")
+@login_required
+def approved_fulfilled_page():
+    user = session["user"]
+    approved_list = []
+    fulfilled_list = []
+    try:
+        all_items = db_get_requests_all()
+        if user["role"] == "admin":
+            visible = all_items
+        elif user["role"] == "recipient":
+            visible = [r for r in all_items if r.get("recipient_email") == user["email"]]
+        else:
+            visible = [
+                r
+                for r in all_items
+                if r.get("matched_donor_email") == user["email"]
+                or user["blood_group"] in COMPATIBLE_DONOR_GROUPS.get(r.get("blood_group", ""), [])
+            ]
+
+        approved_list = [r for r in visible if r.get("status") == "Approved"]
+        fulfilled_list = [r for r in visible if r.get("status") == "Fulfilled"]
+    except (ClientError, BotoCoreError, NoCredentialsError) as exc:
+        flash(format_aws_error(exc), "danger")
+
+    total_fulfilled_units = sum(int(r.get("units_needed", 0)) for r in fulfilled_list)
+    return render_template(
+        "approved_fulfilled.html",
+        approved_list=approved_list,
+        fulfilled_list=fulfilled_list,
+        total_fulfilled_units=total_fulfilled_units,
+    )
+
+
 @app.route("/requests/<request_id>/status", methods=["POST"])
 @login_required
 def update_request_status(request_id: str):
@@ -1860,39 +1899,84 @@ def update_request_status(request_id: str):
             flash("Blood request not found.", "warning")
             return redirect(url_for("requests_page"))
 
+        is_admin = user["role"] == "admin"
         is_owner = req_item.get("recipient_email") == user["email"]
-        if user["role"] != "admin" and not (is_owner and new_status == "Cancelled"):
-            flash("Only administrators can approve or fulfill requests.", "danger")
+        is_matched_donor = req_item.get("matched_donor_email") == user["email"]
+        is_compatible_donor = (
+            user["role"] == "donor"
+            and user["blood_group"] in COMPATIBLE_DONOR_GROUPS.get(req_item.get("blood_group", ""), [])
+        )
+
+        # Permission rules:
+        # - Admin: any transition
+        # - Recipient (owner): Approve, Fulfill, or Cancel own request
+        # - Matched donor (or compatible donor on Pending): Approve or Fulfill
+        allowed = False
+        if is_admin:
+            allowed = True
+        elif is_owner and new_status in ("Approved", "Fulfilled", "Cancelled"):
+            allowed = True
+        elif (is_matched_donor or (is_compatible_donor and req_item.get("status") == "Pending")) and new_status in (
+            "Approved",
+            "Fulfilled",
+        ):
+            allowed = True
+
+        if not allowed:
+            flash("You do not have permission to update this request status.", "danger")
             return redirect(request.referrer or url_for("requests_page"))
+
+        # If a compatible donor approves/fulfills an unassigned request, assign them automatically
+        if user["role"] == "donor" and not req_item.get("matched_donor_email"):
+            req_item["matched_donor_email"] = user["email"]
+            req_item["matched_donor_name"] = user["full_name"]
+
+        fulfillment_note = f"Status updated to {new_status} by {user['full_name']} ({user['role']})."
 
         if new_status == "Fulfilled" and req_item.get("status") != "Fulfilled":
             bg = req_item["blood_group"]
             needed = int(req_item.get("units_needed", 1))
             inv = db_get_inventory_item(bg)
             available = int(inv.get("units_available", 0)) if inv else 0
-            if available < needed:
+
+            if available >= needed:
+                remaining = available - needed
+                threshold = int(inv.get("min_threshold", 5)) if inv else 5
+                db_put_inventory_item(
+                    {
+                        "blood_group": bg,
+                        "units_available": remaining,
+                        "min_threshold": threshold,
+                        "last_updated": utc_now_iso(),
+                        "updated_by": user["email"],
+                    }
+                )
+                fulfillment_note = f"Fulfilled ({needed} unit(s) {bg} dispatched from inventory; {remaining} remaining)."
+                if remaining <= threshold:
+                    publish_sns_notification(
+                        subject=f"[BloodBridge Alert] Low Stock for {bg}",
+                        message=f"{bg} inventory dropped to {remaining} units after fulfilling {request_id}.",
+                    )
+            elif is_matched_donor or req_item.get("matched_donor_email"):
+                # Direct donor-to-recipient fulfillment when bank stock is lower than needed
+                fulfillment_note = f"Fulfilled directly via matched donor {req_item.get('matched_donor_name') or user['full_name']}."
+            else:
                 flash(
-                    f"Insufficient {bg} inventory ({available} available, {needed} needed).",
+                    f"Insufficient {bg} inventory ({available} available, {needed} needed). Match a donor or restock inventory first.",
                     "danger",
                 )
                 return redirect(request.referrer or url_for("request_detail", request_id=request_id))
 
-            remaining = available - needed
-            threshold = int(inv.get("min_threshold", 5)) if inv else 5
-            db_put_inventory_item(
-                {
-                    "blood_group": bg,
-                    "units_available": remaining,
-                    "min_threshold": threshold,
-                    "last_updated": utc_now_iso(),
-                    "updated_by": user["email"],
-                }
-            )
-            if remaining <= threshold:
-                publish_sns_notification(
-                    subject=f"[BloodBridge Alert] Low Stock for {bg}",
-                    message=f"{bg} inventory dropped to {remaining} units after fulfilling {request_id}.",
-                )
+            # Update matched donor donation stats if fulfilled with a matched donor
+            donor_email = req_item.get("matched_donor_email")
+            if donor_email:
+                donor_rec = db_get_user(donor_email)
+                if donor_rec:
+                    donor_rec["last_donation_date"] = today_str()
+                    donor_rec["donation_count"] = int(donor_rec.get("donation_count", 0)) + 1
+                    db_put_user(donor_rec)
+                    if donor_email == user["email"]:
+                        refresh_session_user(user["email"])
 
         now = utc_now_iso()
         req_item["status"] = new_status
@@ -1902,15 +1986,19 @@ def update_request_status(request_id: str):
                 "status": new_status,
                 "timestamp": now,
                 "actor": user["email"],
-                "note": f"Status updated to {new_status}.",
+                "note": fulfillment_note,
             }
         )
         db_put_request(req_item)
+        publish_sns_notification(
+            subject=f"[BloodBridge] Request {request_id} {new_status}",
+            message=f"Request {request_id} ({req_item['blood_group']} at {req_item['hospital_name']}) is now {new_status}.",
+        )
         flash(f"Request {request_id} marked as {new_status}.", "success")
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
         flash(format_aws_error(exc), "danger")
 
-    return redirect(request.referrer or url_for("requests_page"))
+    return redirect(request.referrer or url_for("request_detail", request_id=request_id))
 
 
 # ---------------------------------------------------------------------------

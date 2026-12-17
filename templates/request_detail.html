@@ -46,6 +46,7 @@
   </div>
   <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
     <a href="{{ url_for('requests_page') }}" class="btn btn-neutral">Back to Requests</a>
+    <a href="{{ url_for('approved_fulfilled_page') }}" class="btn btn-outline">Approved &amp; Fulfilled</a>
     {% if current_user.role in ('admin', 'recipient') and req_item.status in ('Pending', 'Matched') %}
       <form method="POST" action="{{ url_for('auto_match_request', request_id=req_item.request_id) }}">
         <button type="submit" class="btn btn-primary">Run Auto-Match</button>
@@ -54,20 +55,60 @@
   </div>
 </div>
 
-<!-- Progress Stepper -->
+<!-- Progress Stepper (Interactive for Stage 3 & 4) -->
 {% set stage_order = {'Pending': 1, 'Matched': 2, 'Approved': 3, 'Fulfilled': 4} %}
 {% set cur_stage = stage_order.get(req_item.status, 0) %}
+{% set is_admin = (current_user.role == 'admin') %}
+{% set is_owner = (req_item.recipient_email == current_user.email) %}
+{% set is_matched_donor = (req_item.matched_donor_email == current_user.email) %}
+{% set is_compat_donor = (current_user.role == 'donor') and (current_user.blood_group in compatible_donor_groups.get(req_item.blood_group, [])) %}
+{% set can_approve = (req_item.status in ('Pending', 'Matched')) and (is_admin or is_owner or is_matched_donor or (is_compat_donor and req_item.status == 'Pending')) %}
+{% set can_fulfill = (req_item.status in ('Pending', 'Matched', 'Approved')) and (is_admin or is_owner or is_matched_donor or (is_compat_donor and req_item.status == 'Pending')) %}
+
 <div class="stepper">
-  {% for label, idx in [('1. Pending', 1), ('2. Donor Matched', 2), ('3. Approved', 3), ('4. Fulfilled', 4)] %}
-    <div class="step-box {% if cur_stage > idx %}done{% elif cur_stage == idx %}current{% endif %}">
-      <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= idx else 'var(--muted)' }};">
-        {{ label }}
+  <div class="step-box {% if cur_stage > 1 %}done{% elif cur_stage == 1 %}current{% endif %}">
+    <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= 1 else 'var(--muted)' }};">1. Pending</div>
+    <div style="font-size: 0.78rem; color: var(--muted);">{% if cur_stage > 1 %}Completed{% elif cur_stage == 1 %}Current Stage{% else %}Waiting{% endif %}</div>
+  </div>
+
+  <div class="step-box {% if cur_stage > 2 %}done{% elif cur_stage == 2 %}current{% endif %}">
+    <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= 2 else 'var(--muted)' }};">2. Donor Matched</div>
+    <div style="font-size: 0.78rem; color: var(--muted);">{% if cur_stage > 2 %}Completed{% elif cur_stage == 2 %}Current Stage{% else %}Waiting{% endif %}</div>
+  </div>
+
+  <div class="step-box {% if cur_stage > 3 %}done{% elif cur_stage == 3 %}current{% endif %}">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;">
+      <div>
+        <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= 3 else 'var(--muted)' }};">3. Approved</div>
+        <div style="font-size: 0.78rem; color: var(--muted);">{% if cur_stage > 3 %}Completed{% elif cur_stage == 3 %}Current Stage{% else %}Waiting{% endif %}</div>
       </div>
-      <div style="font-size: 0.78rem; color: var(--muted);">
-        {% if cur_stage > idx %}Completed{% elif cur_stage == idx %}Current Stage{% else %}Waiting{% endif %}
-      </div>
+      {% if can_approve %}
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Approved" />
+          <button type="submit" class="btn btn-outline btn-sm">Approve</button>
+        </form>
+      {% elif cur_stage >= 3 %}
+        <a href="{{ url_for('approved_fulfilled_page') }}" class="btn btn-neutral btn-sm">View</a>
+      {% endif %}
     </div>
-  {% endfor %}
+  </div>
+
+  <div class="step-box {% if cur_stage == 4 %}current{% endif %}">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;">
+      <div>
+        <div style="font-size: 0.85rem; font-weight: 800; color: {{ 'var(--red-700)' if cur_stage >= 4 else 'var(--muted)' }};">4. Fulfilled</div>
+        <div style="font-size: 0.78rem; color: var(--muted);">{% if cur_stage == 4 %}Completed{% else %}Waiting{% endif %}</div>
+      </div>
+      {% if can_fulfill %}
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Fulfilled" />
+          <button type="submit" class="btn btn-success btn-sm">Fulfill</button>
+        </form>
+      {% elif cur_stage == 4 %}
+        <a href="{{ url_for('approved_fulfilled_page') }}" class="btn btn-neutral btn-sm">View</a>
+      {% endif %}
+    </div>
+  </div>
 </div>
 
 <div class="grid grid-2" style="align-items: start; margin-bottom: 1.5rem;">
@@ -101,25 +142,22 @@
     </div>
 
     <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
-      {% if current_user.role == 'admin' and req_item.status in ('Pending', 'Matched', 'Approved') %}
-        {% if req_item.status in ('Pending', 'Matched') %}
-          <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
-            <input type="hidden" name="status" value="Approved" />
-            <button type="submit" class="btn btn-outline btn-sm">Approve Request</button>
-          </form>
-        {% endif %}
+      {% if can_approve %}
+        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
+          <input type="hidden" name="status" value="Approved" />
+          <button type="submit" class="btn btn-outline btn-sm">Approve Request</button>
+        </form>
+      {% endif %}
+      {% if can_fulfill %}
         <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
           <input type="hidden" name="status" value="Fulfilled" />
-          <button type="submit" class="btn btn-success btn-sm">Fulfill &amp; Deduct Stock</button>
+          <button type="submit" class="btn btn-success btn-sm">Fulfill Request</button>
         </form>
+      {% endif %}
+      {% if (is_admin or is_owner) and req_item.status in ('Pending', 'Matched', 'Approved') %}
         <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
           <input type="hidden" name="status" value="Cancelled" />
           <button type="submit" class="btn btn-danger btn-sm">Cancel Request</button>
-        </form>
-      {% elif req_item.recipient_email == current_user.email and req_item.status in ('Pending', 'Matched') %}
-        <form method="POST" action="{{ url_for('update_request_status', request_id=req_item.request_id) }}">
-          <input type="hidden" name="status" value="Cancelled" />
-          <button type="submit" class="btn btn-outline btn-sm">Cancel My Request</button>
         </form>
       {% endif %}
     </div>

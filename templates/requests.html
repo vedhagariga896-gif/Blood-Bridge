@@ -37,11 +37,14 @@
     <p class="page-subtitle">Submit, edit, auto-match compatible donors, and track requests end to end.</p>
   </div>
 
-  <!-- Quick Track Lookup -->
-  <form method="GET" action="{{ url_for('track_lookup') }}" style="display: flex; gap: 0.45rem;">
-    <input type="text" name="request_id" placeholder="Track Request ID (e.g. req-1001)" style="width: 230px;" required />
-    <button type="submit" class="btn btn-outline">Track</button>
-  </form>
+  <!-- Quick Track Lookup & Approved/Fulfilled Page -->
+  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+    <a href="{{ url_for('approved_fulfilled_page') }}" class="btn btn-outline">Approved &amp; Fulfilled</a>
+    <form method="GET" action="{{ url_for('track_lookup') }}" style="display: flex; gap: 0.45rem;">
+      <input type="text" name="request_id" placeholder="Track Request ID (e.g. req-1001)" style="width: 220px;" required />
+      <button type="submit" class="btn btn-primary">Track</button>
+    </form>
+  </div>
 </div>
 
 <div class="grid {{ 'grid-3' if current_user.role in ('recipient', 'admin') else 'grid-2' }}" style="align-items: start;">
@@ -215,13 +218,19 @@
                               data-notes="{{ r.notes or '' }}"
                               onclick="openEditRequestModal(this)">Edit</button>
                     {% endif %}
-                    {% if current_user.role == 'admin' and r.status in ('Pending', 'Matched', 'Approved') %}
-                      {% if r.status in ('Pending', 'Matched') %}
-                        <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
-                          <input type="hidden" name="status" value="Approved" />
-                          <button type="submit" class="btn btn-outline btn-sm">Approve</button>
-                        </form>
-                      {% endif %}
+                    {% set is_admin = (current_user.role == 'admin') %}
+                    {% set is_owner = (r.recipient_email == current_user.email) %}
+                    {% set is_matched_donor = (r.matched_donor_email == current_user.email) %}
+                    {% set is_compat_donor = (current_user.role == 'donor') and (current_user.blood_group in compatible_donor_groups.get(r.blood_group, [])) %}
+                    {% set can_approve = (r.status in ('Pending', 'Matched')) and (is_admin or is_owner or is_matched_donor or (is_compat_donor and r.status == 'Pending')) %}
+                    {% set can_fulfill = (r.status in ('Pending', 'Matched', 'Approved')) and (is_admin or is_owner or is_matched_donor or (is_compat_donor and r.status == 'Pending')) %}
+                    {% if can_approve %}
+                      <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
+                        <input type="hidden" name="status" value="Approved" />
+                        <button type="submit" class="btn btn-outline btn-sm">Approve</button>
+                      </form>
+                    {% endif %}
+                    {% if can_fulfill %}
                       <form method="POST" action="{{ url_for('update_request_status', request_id=r.request_id) }}">
                         <input type="hidden" name="status" value="Fulfilled" />
                         <button type="submit" class="btn btn-success btn-sm">Fulfill</button>

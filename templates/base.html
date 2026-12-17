@@ -453,6 +453,7 @@
           <a href="{{ url_for('donors_page') }}" class="nav-link {% if request.endpoint == 'donors_page' %}active{% endif %}">Donor Search</a>
           <a href="{{ url_for('inventory') }}" class="nav-link {% if request.endpoint == 'inventory' %}active{% endif %}">Inventory</a>
           <a href="{{ url_for('requests_page') }}" class="nav-link {% if request.endpoint in ('requests_page', 'request_detail') %}active{% endif %}">Requests</a>
+          <a href="{{ url_for('approved_fulfilled_page') }}" class="nav-link {% if request.endpoint == 'approved_fulfilled_page' %}active{% endif %}">Approved &amp; Fulfilled</a>
           <a href="{{ url_for('schedules_page') }}" class="nav-link {% if request.endpoint == 'schedules_page' %}active{% endif %}">Schedules</a>
           <a href="{{ url_for('profile') }}" class="nav-link {% if request.endpoint == 'profile' %}active{% endif %}">Profile</a>
         {% endif %}
