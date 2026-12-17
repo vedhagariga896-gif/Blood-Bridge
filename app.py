@@ -9,6 +9,7 @@ import copy
 import json
 import logging
 import os
+import secrets
 import threading
 import uuid
 
@@ -34,17 +35,12 @@ load_dotenv()
 AWS_REGION = os.getenv("AWS_REGION", "ap-southeast-2")
 SNS_REGION = os.getenv("SNS_REGION", "ap-southeast-2")
 
-dynamodb = boto3.resource(
-    "dynamodb",
-    region_name=AWS_REGION
-)
+dynamodb = boto3.resource("dynamodb", region_name=AWS_REGION)
+sns_client = boto3.client("sns", region_name=SNS_REGION)
+sts_client = boto3.client("sts", region_name=AWS_REGION)
 
-sns = boto3.client(
-    "sns",
-    region_name=SNS_REGION
-)
-
-users_table = dynamodb.Table("BloodBridge_Users")
+# Legacy table handles retained for compatibility with existing code.
+users_table = dynamodb.Table(os.getenv("DDB_USERS_TABLE", "BloodBridge_Users"))
 data_table = dynamodb.Table("donor_usr")
 
 SNS_TOPIC_ARN = os.getenv(
@@ -56,7 +52,7 @@ SNS_TOPIC_ARN = os.getenv(
 # Application Configuration
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "bloodbridge-dev-secret-change-in-production")
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 
 # Support Nginx HTTPS reverse proxy headers on Amazon EC2
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
@@ -66,9 +62,6 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("bloodbridge")
-
-AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN", "").strip()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_DB_PATH = os.getenv("BLOODBRIDGE_LOCAL_DB", os.path.join(BASE_DIR, "bloodbridge_data.json"))
@@ -122,14 +115,6 @@ DONATION_CENTERS = [
 ]
 
 WHOLE_BLOOD_COOLDOWN_DAYS = 56
-
-# ---------------------------------------------------------------------------
-# AWS Boto3 Clients
-# ---------------------------------------------------------------------------
-dynamodb = boto3.resource("dynamodb", region_name=AWS_REGION)
-sns_client = boto3.client("sns", region_name=AWS_REGION)
-sts_client = boto3.client("sts", region_name=AWS_REGION)
-
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -717,6 +702,8 @@ def find_matching_donors(target_blood_group: str, target_city: str = "", include
             continue
 
         eligible, eligibility_label = is_donor_eligible(user)
+        if not eligible:
+            continue
         exact_match = donor_bg == target_blood_group
         same_city = bool(norm_city and user.get("city", "").strip().lower() == norm_city)
 
@@ -954,7 +941,7 @@ def register():
             flash("Please complete all required registration fields.", "danger")
             return render_template("register.html")
 
-        if role not in ("donor", "recipient", "admin"):
+        if role not in ("donor", "recipient"):
             flash("Invalid account role selected.", "danger")
             return render_template("register.html")
 
@@ -1758,8 +1745,9 @@ def auto_match_request(request_id: str):
             flash("Blood request not found.", "warning")
             return redirect(url_for("requests_page"))
 
-        if user["role"] not in ("admin", "recipient"):
-            flash("Only administrators or request owners can trigger auto-matching.", "danger")
+        is_owner = req_item.get("recipient_email") == user["email"]
+        if user["role"] != "admin" and not (user["role"] == "recipient" and is_owner):
+            flash("Only the request owner or an administrator can trigger auto-matching.", "danger")
             return redirect(url_for("request_detail", request_id=request_id))
 
         matches = find_matching_donors(req_item["blood_group"], req_item.get("city", ""))
@@ -1813,6 +1801,19 @@ def assign_donor_to_request(request_id: str):
         donor = db_get_user(donor_email)
         if not req_item or not donor or donor.get("role") != "donor":
             flash("Request or donor not found.", "warning")
+            return redirect(url_for("request_detail", request_id=request_id))
+
+        is_request_owner = req_item.get("recipient_email") == user["email"]
+        if user["role"] == "recipient" and not is_request_owner:
+            flash("You can only assign a donor to your own blood request.", "danger")
+            return redirect(url_for("request_detail", request_id=request_id))
+        if user["role"] == "donor" and donor_email != user["email"]:
+            flash("Donors can only assign themselves to a request.", "danger")
+            return redirect(url_for("request_detail", request_id=request_id))
+
+        eligible, eligibility_message = is_donor_eligible(donor)
+        if not eligible:
+            flash(f"Donor is not currently eligible: {eligibility_message}.", "danger")
             return redirect(url_for("request_detail", request_id=request_id))
 
         if donor["blood_group"] not in COMPATIBLE_DONOR_GROUPS.get(req_item["blood_group"], []):
