@@ -1,21 +1,7 @@
-"""
-BloodBridge - Cloud-Enabled Blood Bank & Donation Management System
-Backend Application (Python Flask + AWS Boto3 + Persistent Local Storage)
 
-Supported AWS Services:
-  1. Amazon DynamoDB  - Users/Donors, Blood Inventory, Blood Requests, Donor Schedules
-  2. Amazon SNS       - Emergency blood alerts, match notifications, low-stock alerts
-  3. AWS IAM          - Role-based access via EC2 Instance Profile / Boto3 credential chain
-  4. Amazon EC2       - Production deployment behind Nginx HTTPS gateway (ProxyFix + /health)
-
-Storage Modes (BLOODBRIDGE_STORAGE env var):
-  - auto  (default): Uses AWS DynamoDB when valid AWS credentials & tables are reachable,
-                     otherwise seamlessly persists to local JSON (bloodbridge_data.json)
-                     with predefined sample donors, inventory, requests, and schedules.
-  - aws            : Strictly uses Amazon DynamoDB + Amazon SNS via Boto3.
-  - local          : Uses local persistent JSON storage (bloodbridge_data.json).
-"""
-
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
@@ -26,21 +12,6 @@ import os
 import threading
 import uuid
 
-# ---------------- AWS CONNECTION ----------------
-REGION = os.environ.get("AWS_REGION", "ap-south-1")
-
-dynamodb = boto3.resource('dynamodb', region_name=REGION)
-sns = boto3.client('sns', region_name=REGION)
-
-users_table = dynamodb.Table('BloodBridge_Users')
-data_table = dynamodb.Table('donor_usr')
-
-SNS_TOPIC_ARN = "arn:aws:sns:ap-southeast-2:658788132508:Blooddonor:a3ca0a88-2c62-4e36-b423-fb16850bc0a7"
-
-
-import boto3
-from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-from dotenv import load_dotenv
 from flask import (
     Flask,
     flash,
@@ -54,7 +25,32 @@ from flask import (
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
+# Load environment variables FIRST
 load_dotenv()
+
+
+# ---------------- AWS CONNECTION ----------------
+
+AWS_REGION = os.getenv("AWS_REGION", "ap-southeast-2")
+SNS_REGION = os.getenv("SNS_REGION", "ap-southeast-2")
+
+dynamodb = boto3.resource(
+    "dynamodb",
+    region_name=AWS_REGION
+)
+
+sns = boto3.client(
+    "sns",
+    region_name=SNS_REGION
+)
+
+users_table = dynamodb.Table("BloodBridge_Users")
+data_table = dynamodb.Table("donor_usr")
+
+SNS_TOPIC_ARN = os.getenv(
+    "SNS_TOPIC_ARN",
+    "arn:aws:sns:ap-southeast-2:658788132508:Blooddonor:a3ca0a88-2c62-4e36-b423-fb16850bc0a7"
+).strip()
 
 # ---------------------------------------------------------------------------
 # Application Configuration
