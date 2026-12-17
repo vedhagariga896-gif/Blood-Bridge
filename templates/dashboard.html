@@ -113,13 +113,21 @@
       </div>
       <form method="POST" action="{{ url_for('subscribe_alerts') }}" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
         <input type="email" name="email" value="{{ current_user.email }}" required style="flex: 1; min-width: 200px;" />
-        <button type="submit" class="btn btn-primary btn-sm">Subscribe to SNS Alerts</button>
+        <button type="submit" class="btn btn-primary btn-sm">Opt-In Email (SNS)</button>
       </form>
+      <p style="font-size: 0.78rem; color: var(--muted); margin-top: 0.45rem;">
+        One-time AWS confirmation required in your inbox before BloodBridge ticket emails arrive.
+      </p>
+      {% if requests_list %}
+        <form method="POST" action="{{ url_for('send_request_ticket_email', request_id=requests_list[0].request_id) }}" style="margin-top: 0.65rem;">
+          <button type="submit" class="btn btn-outline btn-sm">Send Ticket Email for {{ requests_list[0].request_id }}</button>
+        </form>
+      {% endif %}
     </div>
   {% elif current_user.role == 'recipient' %}
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Track Request &amp; SNS Updates</h2>
+        <h2 class="card-title">Track Request &amp; Ticket Emails</h2>
       </div>
       <form method="GET" action="{{ url_for('track_lookup') }}" style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
         <input type="text" name="request_id" placeholder="Enter Request ID (e.g. req-1001)" required />
@@ -127,8 +135,16 @@
       </form>
       <form method="POST" action="{{ url_for('subscribe_alerts') }}" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
         <input type="email" name="email" value="{{ current_user.email }}" required style="flex: 1; min-width: 200px;" />
-        <button type="submit" class="btn btn-outline btn-sm">Subscribe Email via SNS</button>
+        <button type="submit" class="btn btn-outline btn-sm">Opt-In Email (SNS)</button>
       </form>
+      <p style="font-size: 0.78rem; color: var(--muted); margin-top: 0.45rem;">
+        Confirm the AWS link once in your inbox, then every request, match, approval &amp; fulfillment sends a full BloodBridge ticket email.
+      </p>
+      {% if requests_list %}
+        <form method="POST" action="{{ url_for('send_request_ticket_email', request_id=requests_list[0].request_id) }}" style="margin-top: 0.65rem;">
+          <button type="submit" class="btn btn-primary btn-sm">Send Ticket Email for {{ requests_list[0].request_id }}</button>
+        </form>
+      {% endif %}
     </div>
   {% elif current_user.role == 'admin' %}
     <div class="card">

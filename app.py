@@ -770,6 +770,42 @@ def publish_sns_notification(subject: str, message: str) -> tuple[bool, str]:
         return False, f"SNS alert could not be sent: {exc}"
 
 
+def format_request_ticket_email(req_item: dict, event_label: str, match_count: int | None = None) -> tuple[str, str]:
+    """Build a structured BloodBridge blood request ticket subject and email body."""
+    req_id = req_item.get("request_id", "unknown")
+    bg = req_item.get("blood_group", "")
+    urgency = req_item.get("urgency", "Normal")
+    city = req_item.get("city", "")
+    subject = f"[BloodBridge Ticket {req_id}] {urgency.upper()}: {bg} at {req_item.get('hospital_name', '')} ({city})"
+    lines = [
+        f"BLOODBRIDGE APPLICATION TICKET — {event_label.upper()}",
+        "=" * 54,
+        f"Ticket / Request ID : {req_id}",
+        f"Current Status      : {req_item.get('status', 'Pending')}",
+        f"Urgency             : {urgency}",
+        f"Patient / Ward      : {req_item.get('patient_name') or req_item.get('recipient_name', '')}",
+        f"Blood Group Needed  : {bg}",
+        f"Units Needed        : {req_item.get('units_needed', 1)}",
+        f"Hospital            : {req_item.get('hospital_name', '')}, {city}",
+        f"Contact Phone       : {req_item.get('contact_phone', '')}",
+        f"Needed By           : {req_item.get('needed_by', 'Immediate')}",
+        f"Requested By        : {req_item.get('recipient_name', '')} ({req_item.get('recipient_email', '')})",
+        f"Matched Donor       : {req_item.get('matched_donor_name') or 'Pending Match'}"
+        + (f" ({req_item.get('matched_donor_email')})" if req_item.get("matched_donor_email") else ""),
+    ]
+    if match_count is not None:
+        lines.append(f"Compatible Donors   : {match_count} available")
+    lines.extend(
+        [
+            f"Notes               : {req_item.get('notes') or 'None'}",
+            f"Updated At          : {req_item.get('updated_at') or utc_now_iso()}",
+            "=" * 54,
+            "Manage or track this ticket in BloodBridge.",
+        ]
+    )
+    return subject[:100], "\n".join(lines)
+
+
 def subscribe_email_to_sns(email: str) -> tuple[bool, str]:
     if is_local_mode():
         logger.info("[LOCAL SNS LOG] Email subscribed: %s", email)
@@ -778,13 +814,42 @@ def subscribe_email_to_sns(email: str) -> tuple[bool, str]:
     if not SNS_TOPIC_ARN:
         return False, "SNS_TOPIC_ARN is not configured."
 
+    email = email.strip().lower()
+    # Check existing subscription state if permitted by IAM
+    try:
+        paginator = sns_client.get_paginator("list_subscriptions_by_topic")
+        for page in paginator.paginate(TopicArn=SNS_TOPIC_ARN):
+            for sub in page.get("Subscriptions", []):
+                if sub.get("Endpoint", "").strip().lower() == email:
+                    arn = sub.get("SubscriptionArn", "")
+                    if arn and arn != "PendingConfirmation":
+                        return (
+                            True,
+                            f"{email} is already confirmed on Amazon SNS and will receive all BloodBridge ticket emails.",
+                        )
+                    if arn == "PendingConfirmation":
+                        sns_client.subscribe(
+                            TopicArn=SNS_TOPIC_ARN,
+                            Protocol="email",
+                            Endpoint=email,
+                        )
+                        return (
+                            True,
+                            f"Subscription for {email} is still Pending Confirmation. Please click 'Confirm subscription' in the AWS email (check Spam/Promotions) to start receiving ticket emails.",
+                        )
+    except (ClientError, BotoCoreError):
+        pass
+
     try:
         sns_client.subscribe(
             TopicArn=SNS_TOPIC_ARN,
             Protocol="email",
             Endpoint=email,
         )
-        return True, f"Confirmation email sent via Amazon SNS to {email}."
+        return (
+            True,
+            f"One-time SNS confirmation email sent to {email}. Open it (check Spam) and click 'Confirm subscription' once to receive all BloodBridge ticket emails.",
+        )
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
         logger.warning("SNS subscribe failed: %s", exc)
         return False, f"SNS subscription failed: {exc}"
@@ -1600,19 +1665,9 @@ def create_blood_request():
             "success",
         )
 
-        if urgency in ("Urgent", "Emergency"):
-            ok, sns_msg = publish_sns_notification(
-                subject=f"[BloodBridge {urgency.upper()}] {blood_group} Needed in {city}",
-                message=(
-                    f"{urgency.upper()} BLOOD REQUEST\n"
-                    f"Request ID: {req_id}\n"
-                    f"Blood Group: {blood_group} ({units_needed} units)\n"
-                    f"Hospital: {hospital_name}, {city}\n"
-                    f"Contact: {contact_phone}\n"
-                    f"Compatible Available Donors Found: {len(matches)}"
-                ),
-            )
-            flash(sns_msg, "info" if ok else "warning")
+        subj, body = format_request_ticket_email(item, f"New {urgency} Request Created", match_count=len(matches))
+        ok, sns_msg = publish_sns_notification(subject=subj, message=body)
+        flash(sns_msg, "info" if ok else "warning")
 
         return redirect(url_for("request_detail", request_id=req_id))
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
@@ -1787,13 +1842,8 @@ def auto_match_request(request_id: str):
             }
         )
         db_put_request(req_item)
-        publish_sns_notification(
-            subject=f"[BloodBridge Match] Donor Matched for {request_id}",
-            message=(
-                f"Request {request_id} ({req_item['blood_group']} at {req_item['hospital_name']}) "
-                f"was automatically matched with donor {best['full_name']} ({best['email']})."
-            ),
-        )
+        subj, body = format_request_ticket_email(req_item, "Donor Auto-Matched")
+        publish_sns_notification(subject=subj, message=body)
         flash(
             f"Auto-matched {request_id} with {best['full_name']} ({best['blood_group']}, {best['city']}).",
             "success",
@@ -1854,6 +1904,8 @@ def assign_donor_to_request(request_id: str):
             }
         )
         db_put_request(req_item)
+        subj, body = format_request_ticket_email(req_item, "Donor Assigned")
+        publish_sns_notification(subject=subj, message=body)
         flash(f"Donor {donor['full_name']} assigned to request {request_id}.", "success")
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
         flash(format_aws_error(exc), "danger")
@@ -2001,11 +2053,9 @@ def update_request_status(request_id: str):
             }
         )
         db_put_request(req_item)
-        publish_sns_notification(
-            subject=f"[BloodBridge] Request {request_id} {new_status}",
-            message=f"Request {request_id} ({req_item['blood_group']} at {req_item['hospital_name']}) is now {new_status}.",
-        )
-        flash(f"Request {request_id} marked as {new_status}.", "success")
+        subj, body = format_request_ticket_email(req_item, f"Status Updated to {new_status}")
+        ok, sns_msg = publish_sns_notification(subject=subj, message=body)
+        flash(f"Request {request_id} marked as {new_status}. {sns_msg}", "success" if ok else "warning")
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
         flash(format_aws_error(exc), "danger")
 
@@ -2106,7 +2156,19 @@ def create_schedule():
             "created_at": utc_now_iso(),
         }
         db_put_schedule(item)
-        flash(f"Appointment {schedule_id} booked for {donor_record['full_name']} on {donation_date}.", "success")
+        ok, sns_msg = publish_sns_notification(
+            subject=f"[BloodBridge Appointment {schedule_id}] {donor_record['blood_group']} on {donation_date}",
+            message=(
+                f"BLOODBRIDGE DONATION APPOINTMENT TICKET\n"
+                f"Appointment ID : {schedule_id}\n"
+                f"Donor          : {donor_record['full_name']} ({donor_record['blood_group']})\n"
+                f"Donation Type  : {donation_type}\n"
+                f"Date & Slot    : {donation_date} | {time_slot}\n"
+                f"Center         : {center_name}, {city}\n"
+                f"Status         : Scheduled"
+            ),
+        )
+        flash(f"Appointment {schedule_id} booked for {donor_record['full_name']} on {donation_date}. {sns_msg}", "success" if ok else "info")
     except (ClientError, BotoCoreError, NoCredentialsError) as exc:
         flash(format_aws_error(exc), "danger")
 
@@ -2244,6 +2306,29 @@ def broadcast_alert():
     ok, sns_msg = publish_sns_notification(subject=subject, message=message)
     flash(sns_msg, "success" if ok else "warning")
     return redirect(url_for("dashboard"))
+
+
+@app.route("/requests/<request_id>/notify", methods=["POST"])
+@login_required
+def send_request_ticket_email(request_id: str):
+    """Send the actual BloodBridge blood request ticket email via Amazon SNS."""
+    try:
+        req_item = db_get_request(request_id)
+        if not req_item:
+            flash("Blood request ticket not found.", "warning")
+            return redirect(url_for("requests_page"))
+
+        matches = find_matching_donors(req_item["blood_group"], req_item.get("city", ""))
+        subj, body = format_request_ticket_email(req_item, "Ticket Notification", match_count=len(matches))
+        ok, sns_msg = publish_sns_notification(subject=subj, message=body)
+        flash(
+            f"Ticket email dispatched for {request_id}. {sns_msg}",
+            "success" if ok else "warning",
+        )
+    except (ClientError, BotoCoreError, NoCredentialsError) as exc:
+        flash(format_aws_error(exc), "danger")
+
+    return redirect(request.referrer or url_for("request_detail", request_id=request_id))
 
 
 @app.route("/alerts/subscribe", methods=["POST"])

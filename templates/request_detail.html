@@ -160,6 +160,9 @@
           <button type="submit" class="btn btn-danger btn-sm">Cancel Request</button>
         </form>
       {% endif %}
+      <form method="POST" action="{{ url_for('send_request_ticket_email', request_id=req_item.request_id) }}">
+        <button type="submit" class="btn btn-primary btn-sm">Send Ticket Email (SNS)</button>
+      </form>
     </div>
   </div>
 
