@@ -43,10 +43,21 @@ sts_client = boto3.client("sts", region_name=AWS_REGION)
 users_table = dynamodb.Table(os.getenv("DDB_USERS_TABLE", "BloodBridge_Users"))
 data_table = dynamodb.Table("donor_usr")
 
-SNS_TOPIC_ARN = os.getenv(
-    "SNS_TOPIC_ARN",
-    "arn:aws:sns:ap-southeast-2:658788132508:Blooddonor:a3ca0a88-2c62-4e36-b423-fb16850bc0a7"
-).strip()
+def _normalize_sns_topic_arn(arn: str) -> str:
+    """Ensure an SNS Topic ARN (6 colon-separated parts) even if a Subscription ARN (7 parts) is provided."""
+    cleaned = (arn or "").strip()
+    parts = cleaned.split(":")
+    if len(parts) == 7 and parts[0] == "arn" and parts[2] == "sns":
+        return ":".join(parts[:6])
+    return cleaned
+
+
+SNS_TOPIC_ARN = _normalize_sns_topic_arn(
+    os.getenv(
+        "SNS_TOPIC_ARN",
+        "arn:aws:sns:ap-southeast-2:658788132508:Blooddonor",
+    )
+)
 
 # ---------------------------------------------------------------------------
 # Application Configuration
