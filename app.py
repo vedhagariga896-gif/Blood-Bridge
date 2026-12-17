@@ -1,4 +1,6 @@
 
+from __future__ import annotations
+
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 from dotenv import load_dotenv
@@ -511,6 +513,17 @@ def get_table(key: str):
     return dynamodb.Table(TABLE_NAMES[key])
 
 
+def _scan_all(table) -> list:
+    """Scan all pages of a DynamoDB table using LastEvaluatedKey."""
+    items = []
+    resp = table.scan()
+    items.extend(resp.get("Items", []))
+    while "LastEvaluatedKey" in resp:
+        resp = table.scan(ExclusiveStartKey=resp["LastEvaluatedKey"])
+        items.extend(resp.get("Items", []))
+    return normalize_decimals(items)
+
+
 def db_get_user(email: str):
     email = email.strip().lower()
     if is_local_mode():
@@ -543,8 +556,7 @@ def db_scan_users():
     if is_local_mode():
         users = list(_load_local_db()["users"].values())
     else:
-        resp = get_table("users").scan()
-        users = normalize_decimals(resp.get("Items", []))
+        users = _scan_all(get_table("users"))
     users.sort(key=lambda u: u.get("full_name", "").lower())
     return users
 
@@ -553,8 +565,7 @@ def db_get_inventory_all():
     if is_local_mode():
         items = list(_load_local_db()["inventory"].values())
     else:
-        resp = get_table("inventory").scan()
-        items = normalize_decimals(resp.get("Items", []))
+        items = _scan_all(get_table("inventory"))
 
     order = {bg: idx for idx, bg in enumerate(BLOOD_GROUPS)}
     items.sort(key=lambda x: order.get(x.get("blood_group", ""), 99))
@@ -600,8 +611,7 @@ def db_get_requests_all():
     if is_local_mode():
         items = list(_load_local_db()["requests"].values())
     else:
-        resp = get_table("requests").scan()
-        items = normalize_decimals(resp.get("Items", []))
+        items = _scan_all(get_table("requests"))
     items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
     return items
 
@@ -636,8 +646,7 @@ def db_get_schedules_all():
     if is_local_mode():
         items = list(_load_local_db()["schedules"].values())
     else:
-        resp = get_table("schedules").scan()
-        items = normalize_decimals(resp.get("Items", []))
+        items = _scan_all(get_table("schedules"))
     items.sort(key=lambda x: (x.get("donation_date", ""), x.get("created_at", "")), reverse=True)
     return items
 
@@ -750,8 +759,9 @@ def find_matching_donors(target_blood_group: str, target_city: str = "", include
 # Amazon SNS Notification Helpers
 # ---------------------------------------------------------------------------
 def publish_sns_notification(subject: str, message: str) -> tuple[bool, str]:
+    clean_subject = " ".join((subject or "BloodBridge Alert").split())[:100]
     if is_local_mode():
-        logger.info("[LOCAL SNS LOG] Subject: %s | Message: %s", subject, message)
+        logger.info("[LOCAL SNS LOG] Subject: %s | Message: %s", clean_subject, message)
         return True, "Alert logged locally (ready for Amazon SNS when AWS is configured)."
 
     if not SNS_TOPIC_ARN:
@@ -760,7 +770,7 @@ def publish_sns_notification(subject: str, message: str) -> tuple[bool, str]:
     try:
         resp = sns_client.publish(
             TopicArn=SNS_TOPIC_ARN,
-            Subject=subject[:100],
+            Subject=clean_subject,
             Message=message,
         )
         msg_id = resp.get("MessageId", "unknown")
@@ -2312,10 +2322,15 @@ def broadcast_alert():
 @login_required
 def send_request_ticket_email(request_id: str):
     """Send the actual BloodBridge blood request ticket email via Amazon SNS."""
+    user = session["user"]
     try:
         req_item = db_get_request(request_id)
         if not req_item:
             flash("Blood request ticket not found.", "warning")
+            return redirect(url_for("requests_page"))
+
+        if user["role"] == "recipient" and req_item.get("recipient_email") != user["email"]:
+            flash("You can only send notifications for your own blood requests.", "danger")
             return redirect(url_for("requests_page"))
 
         matches = find_matching_donors(req_item["blood_group"], req_item.get("city", ""))
